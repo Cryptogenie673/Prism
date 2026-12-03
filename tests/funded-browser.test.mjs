@@ -124,7 +124,7 @@ before(async () => {
   await waitFor(async () => await connection.getBalance(sponsor.publicKey) > 100_000_000_000, validator, 'Validator did not start');
   const validity = await connection.getLatestBlockhash();
   const transfer = new Transaction({ feePayer: sponsor.publicKey, ...validity }).add(SystemProgram.transfer({
-    fromPubkey: sponsor.publicKey, toPubkey: trader.publicKey, lamports: 15_000_000_000
+    fromPubkey: sponsor.publicKey, toPubkey: trader.publicKey, lamports: 1_000_000_000
   }));
   transfer.sign(sponsor);
   const signature = await connection.sendRawTransaction(transfer.serialize(), { preflightCommitment: 'confirmed' });
@@ -225,7 +225,7 @@ test('unconfigured deployment keeps the existing demo available and funded actio
     await page.goto(disabledSite);
     await page.getByRole('heading', { name: 'Which cryptocurrency will perform best this month?' }).waitFor();
     await page.locator('.selection-button').filter({ hasText: 'SOL' }).click();
-    await page.getByRole('button', { name: 'Buy shares', exact: true }).click();
+    await page.getByRole('button', { name: 'Buy prediction', exact: true }).click();
     await page.getByRole('button', { name: 'Funded mode' }).click();
     await page.getByText('Funded transactions are disabled', { exact: false }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Create and fund market' }).count(), 0);
@@ -233,6 +233,46 @@ test('unconfigured deployment keeps the existing demo available and funded actio
     await page.getByRole('button', { name: 'Demo mode' }).click();
     await page.getByRole('button', { name: 'Portfolio', exact: true }).click();
     await page.locator('.position-card').filter({ hasText: 'SOL' }).waitFor();
+  } finally { await page.close(); }
+});
+
+test('demo amount edits, custom weights and exact charges update the trade ticket', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(disabledSite);
+    const amount = page.getByLabel('Spend (credits)');
+    const buy = page.getByRole('button', { name: 'Buy prediction' });
+    await page.getByRole('button', { name: 'Custom', exact: true }).click();
+    await page.getByRole('slider', { name: 'SOL confidence' }).fill('100');
+    await page.getByRole('slider', { name: 'ETH confidence' }).fill('60');
+    await amount.fill('0');
+    await page.getByText('Enter an amount greater than zero.').waitFor();
+    assert.equal(await buy.isEnabled(), false);
+    await amount.fill('0.001');
+    await page.getByText('Enter credits with up to 2 decimal places.').waitFor();
+    assert.equal(await buy.isEnabled(), false);
+    await amount.fill('0.01');
+    const actualCharge = page.locator('.total-cost').getByText('0.01 credits', { exact: true });
+    await actualCharge.waitFor();
+    await amount.fill('10');
+    const eth = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'ETH', exact: true }) });
+    const previousQuote = await eth.innerText();
+    await page.getByRole('slider', { name: 'ETH confidence' }).fill('80');
+    assert.notEqual(await eth.innerText(), previousQuote);
+    await page.locator('.total-cost').getByText('10.00 credits', { exact: true }).waitFor();
+    await page.getByText('Maximum possible loss', { exact: true }).waitFor();
+    await buy.click();
+    await page.locator('.wallet-display').getByText('990.00 credits', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Standard', exact: true }).click();
+    for (const asset of ['SOL', 'BTC', 'ETH', 'BNB']) {
+      await page.locator('.selection-button').filter({ hasText: asset }).click();
+    }
+    await amount.fill('2000');
+    await page.getByText('Unspent (share precision or limit)', { exact: true }).waitFor();
+    await page.getByText('Insufficient demo credits for this quote.', { exact: true }).waitFor();
+    assert.equal(await buy.isEnabled(), false);
+    await page.getByRole('button', { name: 'Portfolio', exact: true }).click();
+    await page.locator('.position-card').getByText('10.00 credits', { exact: true }).waitFor();
   } finally { await page.close(); }
 });
 
@@ -252,11 +292,11 @@ test('mobile demo carries the traded book into Analysis with a complete fallback
     await page.goto(disabledSite);
     await page.locator('.selection-button').filter({ hasText: 'SOL' }).click();
     await page.locator('.selection-button').filter({ hasText: 'ETH' }).click();
-    await page.getByRole('button', { name: 'Buy shares', exact: true }).click();
+    await page.getByRole('button', { name: 'Buy prediction', exact: true }).click();
     await page.getByRole('button', { name: 'Analysis', exact: true }).click();
     await page.getByText('Live · CoinGecko · USD').waitFor();
     await page.getByText('3,000 USD', { exact: true }).waitFor();
-    for (const [name, implied] of [['Solana', '26.2%'], ['Bitcoin', '23.8%'], ['Ethereum', '26.2%']]) {
+    for (const [name, implied] of [['Solana', '27.4%'], ['Bitcoin', '22.6%'], ['Ethereum', '27.4%']]) {
       await page.locator('.price-card').filter({ hasText: name }).getByText('market ' + implied).waitFor();
     }
     const level = page.locator('.analysis-card').filter({ hasText: 'Hypothetical BTC threshold' });
@@ -287,10 +327,18 @@ test('browser signs local funded creation, both purchase modes, sponsor resoluti
     page = await pageWithWallet(1);
     await page.getByLabel('Market', { exact: true }).selectOption({ label });
     await page.getByRole('checkbox', { name: 'No', exact: true }).check();
-    await page.getByLabel('Quantity', { exact: true }).fill('2');
-    await page.getByRole('button', { name: 'Get on-chain quote' }).click();
-    for (const copy of ['Estimated network fee', 'Maximum trade cost before fees and rent',
-      'Estimated total wallet debit', 'Gross payout if this outcome wins']) {
+    const spend = page.getByLabel('Spend (SOL)', { exact: true });
+    await spend.fill('0');
+    await page.getByText('Enter an amount greater than zero.').waitFor();
+    await spend.fill('0.000000001');
+    await page.getByText('This amount cannot buy one whole share', { exact: false }).waitFor();
+    await spend.fill('20');
+    await page.getByText('Insufficient local SOL for the charge, fee, and position rent.').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Buy with local SOL' }).isEnabled(), false);
+    await spend.fill('0.02');
+    await page.locator('dl > div').filter({ hasText: 'Actual charge' }).getByText('0.02 SOL', { exact: true }).waitFor();
+    for (const copy of ['Estimated network fee', 'Position rent',
+      'Estimated total wallet debit', 'Gross payout', 'Trade net P&L']) {
       await page.getByText(copy, { exact: true }).waitFor();
     }
     await screenshot(page, 'fuzzy-funded-quote.png');
@@ -304,8 +352,9 @@ test('browser signs local funded creation, both purchase modes, sponsor resoluti
     await page.getByLabel('Prediction type').selectOption('weighted');
     await page.getByLabel('Yes weight (%)').fill('20');
     await page.getByLabel('No weight (%)').fill('60');
-    await page.getByLabel('Quantity', { exact: true }).fill('1');
-    await page.getByRole('button', { name: 'Get on-chain quote' }).click();
+    await spend.fill('0.0041');
+    await page.getByText('Unspent (share precision or limit)', { exact: true }).waitFor();
+    await page.locator('dl > div').filter({ hasText: 'Whole shares' }).getByText('1', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Buy with local SOL' }).click();
     await confirmed(page);
     await page.getByRole('button', { name: 'Funded portfolio', exact: true }).click();

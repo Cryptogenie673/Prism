@@ -11,7 +11,18 @@ npm run lint
 npm test
 ```
 
-Run `npm run dev` to try the virtual-credit market. The wallet balance uses Solana Devnet.
+### Run the integrated demo locally
+
+Use Node.js 24, then run the following from the repository root.
+
+```bash
+npm ci
+npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
+Open http://127.0.0.1:5173 in Demo mode. No wallet is needed to trade credits. Select one or more Standard outcomes, or set Custom confidence weights, then enter a spending amount such as `10`. The ticket shows the actual charge, any unspent budget, and conditional payouts and net results. Demo charges use cents and shares use four decimal places. Winning payouts are rounded down to cents. The optional wallet balance display uses Solana Devnet.
+
+For fixture-SOL trading, follow [Local funded frontend](#local-funded-frontend).
 
 For the legacy Anchor program, use Anchor CLI 0.32.1 and Solana CLI 2.3.0. The workspace selects stable Rust for host checks and IDL generation. Keep host builds on stable to avoid the affected nightly AVX-512 backend in the locked `curve25519-dalek` version. Solana uses its bundled compiler for the SBF build. [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0620)
 
@@ -51,7 +62,9 @@ Funded mode is disabled in ordinary builds and on hosted previews. For local dev
 - `VITE_FUNDED_LOCAL_GENESIS` set to the output of `solana genesis-hash --url http://127.0.0.1:<port>`.
 - `VITE_FUNDED_LOCAL_PROGRAM_SHA256` set to the SHA-256 of the local SBF file.
 
-Open Vite on loopback. The UI verifies the local genesis and immutable genesis-loaded executable before preparing transactions. The signer is checked again before raw submission. The Devnet program remains disabled for funded requests.
+Open Vite on loopback and choose Funded mode. Enter an SOL spending amount after selecting a market and outcomes. The UI sizes the purchase using the program’s whole-share quotes and displays any unspent amount, the separate network fee and position rent, and the estimated wallet debit. After a stale quote, refresh it before confirming.
+
+The UI verifies the local genesis and immutable genesis-loaded executable before preparing transactions. The signer is checked again before raw submission. The Devnet program remains disabled for funded requests.
 
 Run `npm run test:funded-browser` with the SBF file built, Solana CLI 2.3.0 on the path, and Chromium available. Set `FUNDED_CHROMIUM` for a custom executable or install Chromium with `npx playwright-core install chromium`. The test starts its own isolated validator and Vite servers, mints fixture balances locally, and never uses a connected wallet. Set `FUNDED_SCREENSHOT_DIR` to save browser captures.
 

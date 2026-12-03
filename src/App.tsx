@@ -1,10 +1,7 @@
 import { lazy, Suspense, useState } from 'react';
-import {
-  probabilities,
-  weightedValue,
-  calculateWeightedTrade,
-  weightedPayout
-} from './lmsr';
+import { probabilities, weightedValue } from './lmsr';
+import { demoPayout, formatCredits, INITIAL_DEMO_BALANCE, parseCredits, quoteDemoBudget } from './demoTrade';
+import { maximumLoss } from './tradeAmounts';
 import WalletConnect from './WalletConnect';
 import { ASSETS, ASSET_DETAILS } from './assets';
 import './App.css';
@@ -18,41 +15,44 @@ type Position = {
   id: number;
   prediction: string;
   shares: number;
-  cost: number;
+  cost: bigint;
   weights: number[];
 };
 
+function initialLedger() {
+  return {
+    q: [0, 0, 0, 0],
+    balance: INITIAL_DEMO_BALANCE,
+    positions: [] as Position[],
+    winner: null as number | null,
+    history: [[0.25, 0.25, 0.25, 0.25]]
+  };
+}
+
 function App() {
-  const [q, setQ] = useState([0, 0, 0, 0]);
+  const [ledger, setLedger] = useState(initialLedger);
+  const { q, balance, positions, winner, history } = ledger;
   const [weights, setWeights] = useState([0, 0, 0, 0]);
   const [mode, setMode] = useState<'standard' | 'custom'>('standard');
-  const [quantity, setQuantity] = useState(10);
-  const [balance, setBalance] = useState(1000);
-  const [positions, setPositions] = useState<Position[]>([]);
-  const [winner, setWinner] = useState<number | null>(null);
-  const [history, setHistory] = useState<number[][]>([
-    [0.25, 0.25, 0.25, 0.25]
-  ]);
+  const [amount, setAmount] = useState('10');
   const [page, setPage] = useState<'markets' | 'portfolio' | 'analysis'>('markets');
 
   const resolved = winner !== null;
   const prices = probabilities(q);
   const value = weightedValue(q, weights);
 
-  const validQuantity =
-    Number.isInteger(quantity) &&
-    quantity > 0 &&
-    quantity <= 1000;
-
-  const validWeights =
-    weights.some(w => w > 0) &&
-    weights.some(w => w !== weights[0]);
-
-  const trade = calculateWeightedTrade(
-    q,
-    weights,
-    validQuantity ? quantity : 1
-  );
+  let budget = 0n;
+  let amountError = '';
+  if (amount.trim()) {
+    try {
+      budget = parseCredits(amount);
+      if (budget === 0n) amountError = 'Enter an amount greater than zero.';
+    } catch (error) {
+      amountError = error instanceof Error ? error.message : 'Enter a valid spending amount.';
+    }
+  }
+  const trade = resolved ? null : quoteDemoBudget(q, weights, budget);
+  const insufficient = trade !== null && trade.charge > balance;
 
   const prediction = weights
     .map((weight, index) =>
@@ -65,16 +65,8 @@ function App() {
     .filter(Boolean)
     .join(' or ');
 
-  const canTrade =
-    !resolved &&
-    validQuantity &&
-    validWeights &&
-    trade.cost <= balance;
-
-  const totalSpent = positions.reduce(
-    (total, position) => total + position.cost,
-    0
-  );
+  const canTrade = !resolved && trade !== null && !insufficient;
+  const totalSpent = positions.reduce((total, position) => total + position.cost, 0n);
 
   function changeMode(next: 'standard' | 'custom') {
     if (resolved) return;
@@ -103,56 +95,43 @@ function App() {
   }
 
   function executeTrade() {
-    if (!canTrade) return;
+    if (!canTrade || !trade) return;
 
     const position: Position = {
       id: positions.length + 1,
       prediction,
-      shares: quantity,
-      cost: trade.cost,
+      shares: trade.shares,
+      cost: trade.charge,
       weights: [...weights]
     };
 
-    setPositions(previous => [position, ...previous]);
-    setBalance(previous => previous - trade.cost);
-    setQ(trade.newQ);
-
-    setHistory(previous => [
-      ...previous,
-      trade.probabilities
-    ]);
+    setLedger(current => current === ledger ? {
+      ...current,
+      positions: [position, ...current.positions],
+      balance: current.balance - trade.charge,
+      q: trade.newQ,
+      history: [...current.history, trade.probabilities]
+    } : current);
   }
 
   function resolveMarket(index: number) {
-    if (resolved) return;
+    if (resolved || !window.confirm(`Confirm ${outcomes[index]} as the winner?`)) return;
 
-    if (!window.confirm(
-      `Confirm ${outcomes[index]} as the winner?`
-    )) return;
-
-    const payout = positions.reduce(
-      (total, position) =>
-        total + weightedPayout(
-          position.weights,
-          position.shares,
-          index
-        ),
-      0
-    );
-
-    setWinner(index);
-    setBalance(previous => previous + payout);
+    setLedger(current => current.winner !== null ? current : {
+      ...current,
+      winner: index,
+      balance: current.balance + current.positions.reduce(
+        (total, position) => total + demoPayout(position.weights, position.shares, index),
+        0n
+      )
+    });
   }
 
   function resetMarket() {
-    setQ([0, 0, 0, 0]);
     setWeights([0, 0, 0, 0]);
     setMode('standard');
-    setQuantity(10);
-    setBalance(1000);
-    setPositions([]);
-    setWinner(null);
-    setHistory([[0.25, 0.25, 0.25, 0.25]]);
+    setAmount('10');
+    setLedger(initialLedger());
   }
 
   function chartPoints(index: number) {
@@ -203,7 +182,7 @@ function App() {
 
         <div className="wallet-display">
           <small>Demo balance</small>
-          <strong>{balance.toFixed(2)} credits</strong>
+          <strong>{formatCredits(balance)} credits</strong>
         </div>
 
         <WalletConnect />
@@ -407,11 +386,12 @@ function App() {
 
                         <input
                           type="range"
+                          aria-label={`${outcome} confidence`}
                           min="0"
                           max="100"
                           step="5"
                           disabled={resolved}
-                          value={weights[i] * 100}
+                          value={Math.round(weights[i] * 100)}
                           onChange={e =>
                             updateWeight(i, Number(e.target.value))
                           }
@@ -443,65 +423,52 @@ function App() {
 
                 </div>
 
-                <div className="quantity-field">
-
-                  <label htmlFor="shares">Shares</label>
-
+                <div className="amount-field">
+                  <label htmlFor="spending-amount">Spend (credits)</label>
                   <input
-                    id="shares"
-                    type="number"
-                    min="1"
-                    max="1000"
-                    step="1"
-                    value={quantity}
+                    id="spending-amount"
+                    inputMode="decimal"
+                    value={amount}
                     disabled={resolved}
-                    onChange={e =>
-                      setQuantity(Number(e.target.value))
-                    }
+                    aria-invalid={Boolean(amountError)}
+                    onChange={event => setAmount(event.target.value)}
                   />
-
                 </div>
 
-                <div className="payout-preview">
-
-                  <h3>Payout by outcome</h3>
-
-                  {outcomes.map((outcome, i) => (
-                    <div className="summary-row" key={outcome}>
-
-                      <span>{outcome}</span>
-
-                      <strong>
-                        {weightedPayout(
-                          weights,
-                          validQuantity ? quantity : 0,
-                          i
-                        ).toFixed(2)}
-                      </strong>
-
+                {amountError && <p role="alert">{amountError}</p>}
+                {trade && (
+                  <div className="payout-preview">
+                    <div className="summary-row total-cost">
+                      <span>Actual charge</span><strong>{formatCredits(trade.charge)} credits</strong>
                     </div>
-                  ))}
-
-                </div>
-
-                <div className="summary-row total-cost">
-
-                  <span>Total cost</span>
-
-                  <strong>
-                    {validQuantity
-                      ? trade.cost.toFixed(2)
-                      : '0.00'} credits
-                  </strong>
-
-                </div>
-
-                <button
-                  className="primary-button"
-                  disabled={!canTrade}
-                  onClick={executeTrade}
-                >
-                  {resolved ? 'Market closed' : 'Buy shares'}
+                    <div className="summary-row">
+                      <span>Shares</span><strong>{trade.shares.toFixed(4)}</strong>
+                    </div>
+                    {trade.remainder > 0n && <div className="summary-row">
+                      <span>Unspent (share precision or limit)</span>
+                      <strong>{formatCredits(trade.remainder)} credits</strong>
+                    </div>}
+                    <div className="summary-row">
+                      <span>Maximum possible loss</span>
+                      <strong>{formatCredits(maximumLoss(trade.charge, trade.payouts))} credits</strong>
+                    </div>
+                    <table className="demo-quote-table">
+                      <caption>If this trade executes</caption>
+                      <thead><tr><th>Winner</th><th>Implied odds</th><th>Payout</th><th>Net P&amp;L</th></tr></thead>
+                      <tbody>{outcomes.map((outcome, i) => (
+                        <tr key={outcome}>
+                          <th scope="row">{outcome}</th>
+                          <td>{(trade.probabilities[i] * 100).toFixed(2)}%</td>
+                          <td>{formatCredits(trade.payouts[i])}</td>
+                          <td>{formatCredits(trade.payouts[i] - trade.charge)}</td>
+                        </tr>
+                      ))}</tbody>
+                    </table>
+                  </div>
+                )}
+                {insufficient && <p role="alert">Insufficient demo credits for this quote.</p>}
+                <button className="primary-button" disabled={!canTrade} onClick={executeTrade}>
+                  {resolved ? 'Market closed' : 'Buy prediction'}
                 </button>
 
                 <small className="demo-label">
@@ -524,12 +491,12 @@ function App() {
 
               <div>
                 <small>Available balance</small>
-                <h2>{balance.toFixed(2)}</h2>
+                <h2>{formatCredits(balance)}</h2>
               </div>
 
               <div>
                 <small>Total spent</small>
-                <h2>{totalSpent.toFixed(2)}</h2>
+                <h2>{formatCredits(totalSpent)}</h2>
               </div>
 
               <div>
@@ -560,12 +527,8 @@ function App() {
             {positions.map(position => {
 
               const payout = winner !== null
-                ? weightedPayout(
-                    position.weights,
-                    position.shares,
-                    winner
-                  )
-                : 0;
+                ? demoPayout(position.weights, position.shares, winner)
+                : 0n;
 
               const profit = payout - position.cost;
 
@@ -595,7 +558,7 @@ function App() {
                     <span>Amount spent</span>
 
                     <strong>
-                      {position.cost.toFixed(2)} credits
+                      {formatCredits(position.cost)} credits
                     </strong>
 
                   </div>
@@ -611,11 +574,7 @@ function App() {
                           <span>{outcome}</span>
 
                           <strong>
-                            {weightedPayout(
-                              position.weights,
-                              position.shares,
-                              i
-                            ).toFixed(2)} credits
+                            {formatCredits(demoPayout(position.weights, position.shares, i))} credits
                           </strong>
 
                         </div>
@@ -630,7 +589,7 @@ function App() {
                         <span>Final payout</span>
 
                         <strong>
-                          {payout.toFixed(2)} credits
+                          {formatCredits(payout)} credits
                         </strong>
 
                       </div>
@@ -640,12 +599,12 @@ function App() {
                         <span>Net P&L</span>
 
                         <strong style={{
-                          color: profit >= 0
+                          color: profit >= 0n
                             ? '#c5f36b'
                             : '#ef4444'
                         }}>
-                          {profit >= 0 ? '+' : ''}
-                          {profit.toFixed(2)} credits
+                          {profit >= 0n ? '+' : ''}
+                          {formatCredits(profit)} credits
                         </strong>
 
                       </div>

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   entitlement, formatSol, localConfig, marketActions, minimumSeed, parseSol, parseUnsigned,
-  payout, priceImpact, quoteCap, selectionWeights, spendableRpcLamports, MAX_U64, type MarketState
+  payout, fundedProbabilities, findFundedBudgetQuote, maxFundedQuantity, selectionWeights,
+  spendableRpcLamports, MAX_U64, type MarketState
 } from '../src/funded/model.ts';
 
 const genesis = 'Abcdefghijkmnopqrstuvwxyz123456789';
@@ -24,14 +25,14 @@ test('funded mode requires a loopback page, loopback RPC and pinned local identi
   assert.equal(localConfig('localhost', 'http://127.0.0.1:8899', genesis, ''), null);
 });
 
-test('SOL amounts, seeds, and caps use integer lamports without floating point', () => {
+test('SOL amounts and seeds use integer lamports without floating point', () => {
   assert.equal(parseSol('1.000000001'), 1_000_000_001n);
   assert.equal(formatSol(1_000_000_001n), '1.000000001 SOL');
   assert.equal(parseSol('18446744073.709551615'), MAX_U64);
   for (const input of ['1.0000000001', '1e8', '-1', '18446744073.709551616']) assert.throws(() => parseSol(input));
   assert.equal(minimumSeed(4), 1_386_294_362n);
-  assert.equal(quoteCap(101n, 50n), 102n);
-  assert.throws(() => quoteCap(MAX_U64, 1n));
+  assert.equal(formatSol(-4_000_001n), '-0.004000001 SOL');
+  assert.equal(parseSol('.01'), 10_000_000n);
   assert.throws(() => parseUnsigned('1.5', 1000n, 'Quantity'));
   assert.equal(spendableRpcLamports(21), 21n);
   assert.ok(spendableRpcLamports(Number(9_007_199_254_740_995n)) <= 9_007_199_254_740_995n);
@@ -43,7 +44,8 @@ test('weighted exposures are independent and price impact sums to zero', () => {
   assert.equal(payout(BigInt(weights[1]) * 2n), 12_002_000n);
   assert.throws(() => selectionWeights(['0', '0'], 2));
   assert.throws(() => selectionWeights(['100.01', '0'], 2));
-  const deltas = priceImpact([0n, 0n, 0n, 0n], weights, 20n, 3);
+  const { before, after } = fundedProbabilities([0n, 0n, 0n, 0n], weights, 20n, 3);
+  const deltas = after.map((p, i) => p - before[i]);
   assert.ok(deltas[0] > 0 && deltas[2] < 0);
   assert.ok(Math.abs(deltas.reduce((sum, value) => sum + value, 0)) < 1e-10);
 });
@@ -85,4 +87,30 @@ test('wire encoding follows generated instruction and account discriminators', a
   assert.throws(() => decodeAccount('MarketVault', data));
   assert.throws(() => decodeQuote(data));
   assert.throws(() => encodeInstruction('withdraw_funded_excess', { lamports: MAX_U64 + 1n }));
+});
+
+test('funded budget sizing uses whole-share program quotes and respects exposure caps', async () => {
+  const exactQuote = async (quantity: bigint) => ({ cost: quantity * 3_000_001n, sequence: 12n, expires: 20n });
+  assert.equal(maxFundedQuantity([999_980_000n, 0n, 0n, 0n], [10_000, 0, 0, 0]), 2n);
+  assert.equal(maxFundedQuantity([1_000_000_000n, 0n, 0n, 0n], [1, 0, 0, 0]), 0n);
+  assert.equal(maxFundedQuantity([1_000_000_000n, 0n, 0n, 0n], [0, 10_000, 0, 0]), 1000n);
+  assert.equal(await findFundedBudgetQuote(0n, 1000n, 12n, exactQuote), null);
+  assert.equal(await findFundedBudgetQuote(3_000_000n, 1000n, 12n, exactQuote), null);
+  assert.equal((await findFundedBudgetQuote(9_000_003n, 1000n, 12n, exactQuote))?.quantity, 3n);
+  const quote = await findFundedBudgetQuote(10_000_000n, 1000n, 12n, exactQuote);
+  assert.deepEqual(quote, { quantity: 3n, quote: await exactQuote(3n) });
+  const capped = await findFundedBudgetQuote(MAX_U64, 1000n, 12n, exactQuote);
+  assert.deepEqual(capped, { quantity: 1000n, quote: await exactQuote(1000n) });
+});
+
+test('funded sizing discards a changed sequence or superseded request', async () => {
+  let requests = 0;
+  await assert.rejects(findFundedBudgetQuote(100n, 1000n, 3n, async quantity => ({
+    cost: quantity, sequence: 3n + BigInt(requests++),
+  })), /Another trade changed/);
+  const controller = new AbortController();
+  await assert.rejects(findFundedBudgetQuote(100n, 1000n, 3n, async quantity => {
+    controller.abort();
+    return { cost: quantity, sequence: 3n };
+  }, controller.signal), { name: 'AbortError' });
 });

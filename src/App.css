@@ -478,7 +478,7 @@ html body {
   overflow-wrap: anywhere;
 }
 
-.quantity-field {
+.amount-field {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -486,7 +486,7 @@ html body {
   font-size: 13px;
 }
 
-.quantity-field input {
+.amount-field input {
   width: 120px;
   min-height: 44px;
   padding: 10px 12px;
@@ -500,11 +500,6 @@ html body {
 
 .payout-preview {
   margin-top: 22px;
-}
-
-.payout-preview h3 {
-  margin-bottom: 8px;
-  font-size: 13px;
 }
 
 .summary-row {
@@ -900,3 +895,15 @@ html body {
   .price-strip { grid-template-columns: 1fr; }
   .stat-grid { grid-template-columns: 1fr; }
 }
+
+.demo-quote-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+  font-size: .82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.demo-quote-table caption { padding: .7rem 0 .35rem; text-align: left; color: var(--muted); }
+.demo-quote-table :is(th, td) { padding: .35rem .15rem; border-bottom: 1px solid var(--border); }
+.demo-quote-table :is(th, td):first-child { text-align: left; }
