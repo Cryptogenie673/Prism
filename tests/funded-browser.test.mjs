@@ -1,0 +1,343 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { after, before, test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { encodeAccount } from '../src/funded/idl.ts';
+import { Connection, Keypair, PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
+import { chromium } from 'playwright-core';
+import { createServer as createFrontendServer } from 'vite';
+
+const root = new URL('../', import.meta.url);
+const idl = JSON.parse(readFileSync(new URL('src/fuzzy_markets.json', root)));
+const program = new PublicKey(idl.address);
+const artifact = fileURLToPath(new URL('target/deploy/fuzzy_markets.so', root));
+const sponsor = Keypair.generate();
+const trader = Keypair.generate();
+const signers = [sponsor, trader];
+const directory = mkdtempSync(join(tmpdir(), 'fuzzy-browser-'));
+const children = [];
+const frontends = [];
+const label = 'Browser test market';
+let browser;
+let connection;
+let website;
+let disabledSite;
+
+const bn = BigInt;
+
+function pda(prefix, ...values) {
+  return PublicKey.findProgramAddressSync([Buffer.from(prefix), ...values], program)[0];
+}
+
+async function expiredMarket() {
+  const nonce = bn(99);
+  const nonceBytes = Buffer.alloc(8);
+  nonceBytes.writeBigUInt64LE(nonce);
+  const market = pda('funded-market', sponsor.publicKey.toBuffer(), nonceBytes);
+  const vault = pda('funded-vault', market.toBuffer());
+  const position = pda('funded-position', market.toBuffer(), trader.publicKey.toBuffer());
+  async function account(address, name, space, value, lamports) {
+    const raw = encodeAccount(name, value);
+    const data = Buffer.concat([raw, Buffer.alloc(space - raw.length)]);
+    const path = join(directory, address.toBase58() + '.json');
+    writeFileSync(path, JSON.stringify({ pubkey: address.toBase58(), account: {
+      owner: idl.address, lamports, data: [data.toString('base64'), 'base64'], executable: false, rentEpoch: 0
+    } }));
+    return ['--account', address.toBase58(), path];
+  }
+  return [
+    ...await account(market, 'FundedMarket', 507, {
+      sponsor: sponsor.publicKey, nonce, close_slot: bn(0), sequence: bn(1), exposures: [10000, 0, 0, 0].map(bn),
+      question: 'Expired fixture market', outcomes: ['Yes', 'No'], resolution_deadline: bn(1),
+      status: { Open: {} }, winner: null, evidence_hash: Array(32).fill(0),
+      total_paid: bn(3_500_000), remaining_liability: bn(0)
+    }, 10_000_000),
+    ...await account(vault, 'MarketVault', 40, { market }, 1_000_000_000),
+    ...await account(position, 'FundedPosition', 113, {
+      market, trader: trader.publicKey, exposures: [10000, 0, 0, 0].map(bn), paid_lamports: bn(3_500_000), claimed: false
+    }, 10_000_000)
+  ];
+}
+
+async function availablePort() {
+  const server = createServer().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address();
+  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  return port;
+}
+
+function launch(command, args, env = process.env) {
+  const process = spawn(command, args, { cwd: root, env });
+  const child = { process, logs: '', error: null };
+  process.on('error', error => { child.error = error; });
+  for (const stream of [process.stdout, process.stderr]) stream.on('data', bytes => { child.logs = (child.logs + bytes).slice(-16_000); });
+  children.push(child);
+  return child;
+}
+
+async function waitFor(check, child, description, timeout = 45_000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline && !child.error && child.process.exitCode === null) {
+    try { if (await check()) return; } catch { /* Try again as the local service starts. */ }
+    await delay(250);
+  }
+  const logFile = join(directory, 'ledger', 'validator.log');
+  throw new Error(description + ': ' + (child.error ?? child.logs) +
+    (existsSync(logFile) ? readFileSync(logFile, 'utf8').slice(-4_000) : ''));
+}
+
+async function startFrontend(env = {}) {
+  const port = await availablePort();
+  const config = {
+    VITE_FUNDED_LOCAL_RPC: '', VITE_FUNDED_LOCAL_GENESIS: '', VITE_FUNDED_LOCAL_PROGRAM_SHA256: '', ...env
+  };
+  const server = await createFrontendServer({
+    root: fileURLToPath(root),
+    cacheDir: join(directory, 'vite-' + port),
+    define: Object.fromEntries(Object.entries(config).map(([name, value]) => ['import.meta.env.' + name, JSON.stringify(value)])),
+    server: { host: '127.0.0.1', port, strictPort: true }
+  });
+  frontends.push(server);
+  await server.listen();
+  return 'http://127.0.0.1:' + port;
+}
+
+before(async () => {
+  assert.ok(existsSync(artifact), 'Build the local SBF artifact first');
+  const rpcPort = await availablePort();
+  const rpc = 'http://127.0.0.1:' + rpcPort;
+  connection = new Connection(rpc, 'confirmed');
+  const validator = launch('solana-test-validator', [
+    '--ledger', join(directory, 'ledger'), '--bind-address', '127.0.0.1',
+    '--rpc-port', String(rpcPort), '--gossip-port', String(await availablePort()),
+    '--faucet-port', String(await availablePort()), '--mint', sponsor.publicKey.toBase58(),
+    '--bpf-program', idl.address, artifact, ...await expiredMarket()
+  ]);
+  await waitFor(async () => await connection.getBalance(sponsor.publicKey) > 100_000_000_000, validator, 'Validator did not start');
+  const validity = await connection.getLatestBlockhash();
+  const transfer = new Transaction({ feePayer: sponsor.publicKey, ...validity }).add(SystemProgram.transfer({
+    fromPubkey: sponsor.publicKey, toPubkey: trader.publicKey, lamports: 15_000_000_000
+  }));
+  transfer.sign(sponsor);
+  const signature = await connection.sendRawTransaction(transfer.serialize(), { preflightCommitment: 'confirmed' });
+  await waitFor(async () => (await connection.getSignatureStatuses([signature])).value[0]?.confirmationStatus === 'confirmed',
+    validator, 'Fixture funding did not confirm');
+  const [genesis, executable] = await Promise.all([connection.getGenesisHash(), connection.getAccountInfo(program)]);
+  assert.ok(executable?.executable);
+  const digest = createHash('sha256').update(readFileSync(artifact)).digest('hex');
+  const container = await connection.getAccountInfo(new PublicKey(executable.data.subarray(4)));
+  assert.ok(container);
+  assert.equal(createHash('sha256').update(container.data.subarray(45)).digest('hex'), digest);
+  [website, disabledSite] = await Promise.all([startFrontend({
+    VITE_FUNDED_LOCAL_RPC: rpc, VITE_FUNDED_LOCAL_GENESIS: genesis, VITE_FUNDED_LOCAL_PROGRAM_SHA256: digest
+  }), startFrontend()]);
+  browser = await chromium.launch({
+    executablePath: process.env.FUNDED_CHROMIUM || (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined)
+  });
+}, { timeout: 90_000 });
+
+after(async () => {
+  await browser?.close();
+  await Promise.all(frontends.map(frontend => frontend.close()));
+  await Promise.all(children.map(async ({ process }) => {
+    if (!process.pid || process.exitCode !== null || process.signalCode !== null) return;
+    const exited = once(process, 'exit');
+    process.kill('SIGTERM');
+    const timer = setTimeout(() => process.kill('SIGKILL'), 4_000);
+    try { await exited; } finally { clearTimeout(timer); }
+  }));
+  rmSync(directory, { recursive: true, force: true });
+});
+
+async function pageWithWallet(initialOwner = 0) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+  await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort());
+  await page.exposeFunction('signFixture', (data, owner) => {
+    const tx = Transaction.from(Buffer.from(data));
+    const signer = signers[owner];
+    assert.ok(tx.feePayer.equals(signer.publicKey));
+    assert.ok(tx.instructions.every(ix => ix.programId.equals(program)));
+    tx.partialSign(signer);
+    return [...tx.serialize()];
+  });
+  await page.addInitScript(({ identities, initialOwner }) => {
+    let active = [];
+    let chosen = initialOwner;
+    let reject = false;
+    const listeners = new Set();
+    const accounts = identities.map(key => ({ address: key.address, publicKey: new Uint8Array(key.bytes),
+      chains: ['solana:localnet', 'solana:devnet'], features: ['solana:signTransaction'] }));
+    function change(index) {
+      chosen = index;
+      active = [accounts[index]];
+      for (const listener of listeners) listener({ accounts: active });
+    }
+    window.fixtureReject = () => { reject = true; };
+    const wallet = {
+      version: '1.0.0', name: 'Fixture Wallet', icon: 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22/%3E',
+      get accounts() { return active; }, chains: ['solana:localnet', 'solana:devnet'],
+      features: {
+        'standard:connect': { version: '1.0.0', connect: async () => { change(chosen); return { accounts: active }; } },
+        'standard:events': { version: '1.0.0', on: (_, callback) => { listeners.add(callback); return () => listeners.delete(callback); } },
+        'solana:signTransaction': { version: '1.0.0', supportedTransactionVersions: ['legacy'],
+          signTransaction: async (...inputs) => {
+            if (reject) { reject = false; throw new Error('User rejected signing'); }
+            return Promise.all(inputs.map(async input => ({
+              signedTransaction: new Uint8Array(await window.signFixture([...input.transaction], chosen))
+            })));
+          }
+        }
+      }
+    };
+    window.addEventListener('wallet-standard:app-ready', event => event.detail.register(wallet));
+  }, { identities: signers.map(key => ({ address: key.publicKey.toBase58(), bytes: [...key.publicKey.toBytes()] })), initialOwner });
+  await page.goto(website);
+  await page.getByRole('button', { name: 'Funded mode', exact: true }).click();
+  await page.getByRole('button', { name: 'Select Wallet', exact: true }).click();
+  await page.getByRole('button', { name: 'Fixture Wallet' }).click();
+  await page.getByText('Local wallet balance').waitFor();
+  return page;
+}
+
+async function confirmed(page) {
+  await page.getByText('Transaction confirmed.', { exact: true }).waitFor({ timeout: 25_000 });
+}
+
+async function screenshot(page, filename) {
+  if (!process.env.FUNDED_SCREENSHOT_DIR) return;
+  mkdirSync(process.env.FUNDED_SCREENSHOT_DIR, { recursive: true });
+  await page.screenshot({ path: join(process.env.FUNDED_SCREENSHOT_DIR, filename), fullPage: true, animations: 'disabled' });
+}
+
+test('unconfigured deployment keeps the existing demo available and funded actions disabled', async () => {
+  const page = await browser.newPage();
+  const rpcRequests = [];
+  page.on('request', req => { if (req.method() === 'POST') rpcRequests.push(req.url()); });
+  try {
+    await page.goto(disabledSite);
+    await page.getByRole('heading', { name: 'Which cryptocurrency will perform best this month?' }).waitFor();
+    await page.locator('.selection-button').filter({ hasText: 'SOL' }).click();
+    await page.getByRole('button', { name: 'Buy shares', exact: true }).click();
+    await page.getByRole('button', { name: 'Funded mode' }).click();
+    await page.getByText('Funded transactions are disabled', { exact: false }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Create and fund market' }).count(), 0);
+    assert.deepEqual(rpcRequests, []);
+    await page.getByRole('button', { name: 'Demo mode' }).click();
+    await page.getByRole('button', { name: 'Portfolio', exact: true }).click();
+    await page.locator('.position-card').filter({ hasText: 'SOL' }).waitFor();
+  } finally { await page.close(); }
+});
+
+test('browser signs local funded creation, both purchase modes, sponsor resolution and portfolio claim', async () => {
+  let page = await pageWithWallet();
+  try {
+    await page.getByRole('button', { name: 'Create market', exact: true }).click();
+    await page.getByLabel('Question', { exact: true }).fill(label);
+    await page.getByLabel('Outcomes, one per line').fill('Yes\nNo');
+    await page.getByLabel('Trading duration in slots').fill('90');
+    await page.getByLabel('Sponsor seed in SOL').fill('999999999');
+    await page.getByRole('button', { name: 'Create and fund market' }).click();
+    await page.getByRole('alert').filter({ hasText: 'Insufficient local SOL' }).waitFor();
+    await page.getByLabel('Sponsor seed in SOL').fill('1.4');
+    await page.getByRole('button', { name: 'Create and fund market' }).click();
+    await confirmed(page);
+
+    await page.close();
+    page = await pageWithWallet(1);
+    await page.getByLabel('Market', { exact: true }).selectOption({ label });
+    await page.getByLabel('Quantity', { exact: true }).fill('2');
+    await page.getByRole('button', { name: 'Get on-chain quote' }).click();
+    for (const copy of ['Estimated network fee', 'Maximum purchase cost', 'Estimated price impact and potential payout']) {
+      await page.getByText(copy, { exact: true }).waitFor();
+    }
+    await screenshot(page, 'fuzzy-funded-quote.png');
+    await page.evaluate(() => window.fixtureReject());
+    await page.getByRole('button', { name: 'Buy with local SOL' }).click();
+    await page.getByRole('alert').filter({ hasText: 'wallet rejected' }).waitFor();
+    await page.getByRole('button', { name: 'Buy with local SOL' }).click();
+    await confirmed(page);
+    await page.getByText('Quote is stale or expired', { exact: false }).waitFor();
+
+    await page.getByLabel('Prediction type').selectOption('weighted');
+    await page.getByLabel('Yes weight (%)').fill('20');
+    await page.getByLabel('No weight (%)').fill('60');
+    await page.getByLabel('Quantity', { exact: true }).fill('1');
+    await page.getByRole('button', { name: 'Get on-chain quote' }).click();
+    await page.getByRole('button', { name: 'Buy with local SOL' }).click();
+    await confirmed(page);
+    await page.getByRole('button', { name: 'Funded portfolio', exact: true }).click();
+    const position = page.getByRole('article').filter({ hasText: label });
+    await position.getByText('Yes · potential payout 0.022 SOL').waitFor();
+
+    await page.close();
+    page = await pageWithWallet();
+    await page.getByLabel('Market', { exact: true }).selectOption({ label });
+    await page.getByRole('heading', { name: 'Resolve as sponsor' }).waitFor({ timeout: 65_000 });
+    await page.getByLabel('Resolution evidence hash').fill('ab'.repeat(32));
+    await page.getByRole('button', { name: 'Resolve market' }).click();
+    await confirmed(page);
+    await page.getByText('Winner: Yes', { exact: true }).waitFor();
+
+    await page.close();
+    page = await pageWithWallet(1);
+    await page.getByRole('button', { name: 'Funded portfolio', exact: true }).click();
+    const winningPosition = page.getByRole('article').filter({ hasText: label });
+    await winningPosition.getByText('Claimable 0.022 SOL').waitFor();
+    await screenshot(page, 'fuzzy-funded-portfolio.png');
+    await winningPosition.getByRole('button', { name: 'Claim payout' }).click();
+    await confirmed(page);
+    await winningPosition.getByText('Claimed', { exact: false }).waitFor();
+    assert.equal(await winningPosition.getByRole('button', { name: 'Claim payout' }).count(), 0);
+  } catch (error) {
+    const ui = await page.locator('.funded-shell').innerText({ timeout: 1_000 }).catch(() => '');
+    throw new Error(ui, { cause: error });
+  } finally { await page.close(); }
+}, { timeout: 145_000 });
+
+test('an expired market can be cancelled by a non-sponsor and refunded through the portfolio', async () => {
+  const page = await pageWithWallet(1);
+  try {
+    await page.getByLabel('Market', { exact: true }).selectOption({ label: 'Expired fixture market' });
+    await page.getByText('Cancellation available', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Resolve market' }).count(), 0);
+    await page.getByRole('button', { name: 'Cancel market' }).click();
+    await confirmed(page);
+    await page.getByRole('button', { name: 'Funded portfolio', exact: true }).click();
+    const position = page.getByRole('article').filter({ hasText: 'Expired fixture market' });
+    await position.getByText('Claimable 0.0035 SOL').waitFor();
+    await position.getByRole('button', { name: 'Request refund' }).click();
+    await confirmed(page);
+    await position.getByText('Claimed', { exact: false }).waitFor();
+  } catch (error) {
+    const ui = await page.locator('.funded-shell').innerText({ timeout: 1_000 }).catch(() => '');
+    throw new Error(ui, { cause: error });
+  } finally { await page.close(); }
+}, { timeout: 50_000 });
+
+test('a local RPC outage pauses funded actions and recovers after refreshing', async () => {
+  const page = await pageWithWallet();
+  const rpc = connection.rpcEndpoint;
+  async function failRpc(route) {
+    if (route.request().method() === 'POST') await route.abort();
+    else await route.continue();
+  }
+  try {
+    await page.getByRole('button', { name: 'Create market', exact: true }).click();
+    await page.route(rpc + '/', failRpc);
+    await page.getByRole('button', { name: 'Refresh on-chain data' }).click();
+    await page.getByRole('alert').filter({ hasText: 'Funded actions are paused' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Create and fund market' }).isEnabled(), false);
+    await page.unroute(rpc + '/', failRpc);
+    await page.getByRole('button', { name: 'Refresh on-chain data' }).click();
+    await page.getByRole('alert').filter({ hasText: 'Funded actions are paused' }).waitFor({ state: 'hidden' });
+    assert.equal(await page.getByRole('button', { name: 'Create and fund market' }).isEnabled(), true);
+  } finally { await page.close(); }
+});

@@ -43,6 +43,18 @@ After building SBF, run `npm run test:funded` with Solana CLI 2.3.0 on the path.
 
 The sponsor can resolve with a winning outcome and an evidence hash after close and before the deadline. An empty market can be cancelled early by the sponsor. After the deadline, anyone can cancel an unresolved market. Traders can claim the winning payout or reclaim their exact purchase payments on cancellation. The sponsor can withdraw terminal vault surplus only after reserving all outstanding claims and vault rent. See [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) for the lifecycle rules and trust assumptions.
 
+### Local funded frontend
+
+Funded mode is disabled in ordinary builds and on hosted previews. For local development, run a loopback validator with the current `target/deploy/fuzzy_markets.so` loaded at genesis using `--bpf-program` and the program ID in `Anchor.toml`. Use fixture SOL only. Configure Vite with:
+
+- `VITE_FUNDED_LOCAL_RPC` set to the validator’s `http://127.0.0.1:<port>` endpoint.
+- `VITE_FUNDED_LOCAL_GENESIS` set to the output of `solana genesis-hash --url http://127.0.0.1:<port>`.
+- `VITE_FUNDED_LOCAL_PROGRAM_SHA256` set to the SHA-256 of the local SBF file.
+
+Open Vite on loopback. The UI verifies the local genesis and immutable genesis-loaded executable before preparing transactions. The signer is checked again before raw submission. The Devnet program remains disabled for funded requests.
+
+Run `npm run test:funded-browser` with the SBF file built, Solana CLI 2.3.0 on the path, and Chromium available. Set `FUNDED_CHROMIUM` for a custom executable or install Chromium with `npx playwright-core install chromium`. The test starts its own isolated validator and Vite servers, mints fixture balances locally, and never uses a connected wallet. Set `FUNDED_SCREENSHOT_DIR` to save browser captures.
+
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
 Currently, two official plugins are available:

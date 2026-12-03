@@ -7,10 +7,12 @@
 - Stage 10 Phase 1 added isolated SOL vaults, seed collateral, bounded integer LMSR, and weighted buys with maximum cost, expiry, and market sequence protection.
 - Stage 10 Phase 2 added sponsor-authorized resolution, deadline-based cancellation, exact-cost refunds, standard and weighted payouts, one-time claims, and sponsor-only withdrawals constrained by outstanding liabilities. Local tests exercise both terminal states, concurrency, account substitution, undercollateralized fixtures, and rent preservation.
 
+- Stage 10 Phase 3 connects the separate funded frontend to an explicitly pinned local validator. It retains the demo, adds live funded account reads and transaction states, and gates signing and submission against the configured local genesis hash and program binary.
+
 ## Next
 
-1. Review the Phase 2 PR. Independently verify arithmetic, account constraints, evidence commitments, solvency, and the tested compute budget. Resolve or explicitly accept the outstanding dependency advisories.
+1. Integrate the reviewed Phase 2 and Phase 3 pull requests after confirming the merge will not promote a Vercel production deployment. Resolve or explicitly accept the remaining dependency advisories.
 2. Review outcome governance and fund liveness. The sponsor currently controls resolution and can decline to resolve, in which case expiry provides a refund path. Define evidence review and escalation before any rollout.
-3. Integrate the funded account and transaction flows into the frontend. Keep demo credits separate from SOL. Show quote bounds, fees and rent, close and resolution deadlines, settlement evidence, and claim status.
+3. Review funded UX with real wallet software against a local validator. Add a controlled Devnet compatibility and end-to-end rehearsal only under separate approval. Keep the demo available throughout.
 4. Establish version and migration policy for future funded layouts. The Phase 1 layout was used for local testing and has no deployed migration procedure in this change.
 5. Obtain separate owner approval for a Devnet-only rollout and rehearsal with test SOL. Keep Devnet and mainnet deployments out of the implementation and review workflow.
