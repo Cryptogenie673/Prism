@@ -6,7 +6,7 @@ Fuzzy Markets is a Solana hackathon prototype for multi-outcome predictions with
 
 The existing unfunded Devnet program uses ID `83xZCXAXJKtXsXgqDu3cfFxBnNr9tg1SGJDfCHFsftkq`. The legacy `Market` and `Position` layouts and their create, record, and resolve instructions remain supported. The checked-in IDL is generated from the repository source and includes the local funded interface. Legacy positions carry no funded entitlement.
 
-Stage 10 uses separate `FundedMarket`, `FundedPosition`, and per-market `MarketVault` PDAs. Phases 1 and 2 were built and exercised locally. Phase 2 extends the undeployed Phase 1 funded layouts with payment ledgers and settlement fields. Existing Phase 1 test fixtures need to be recreated with the new layout.
+Stage 10 uses separate `FundedMarket`, `FundedPosition`, and per-market `MarketVault` PDAs. Phases 1 and 2 were built and exercised locally. Phase 2 extends the undeployed Phase 1 funded layouts with payment ledgers and settlement fields. Existing Phase 1 test fixtures need to be recreated with the new layout. A finalized Devnet RPC scan at slot 528980612 returned zero accounts for all three funded discriminators. The scan is a point-in-time result.
 
 ## Funded markets
 
@@ -16,4 +16,6 @@ Stage 10 uses separate `FundedMarket`, `FundedPosition`, and per-market `MarketV
 - The sponsor can cancel an empty market early. Anyone can cancel an unresolved market at or after its deadline. Participants reclaim the exact lamports they paid into a cancelled vault. Transaction fees and position rent are separate.
 - After resolution or cancellation, a trader may claim once. The sponsor may withdraw only the rent-excluded excess over all unpaid entitlements. Accounts and claim markers remain allocated, with no claim expiry.
 
-The demo frontend still uses virtual credits. Funded UI integration, production resolution governance, and a separately approved Devnet rehearsal remain pending.
+The demo frontend still uses virtual credits. Phase 3 adds a separate funded UI driven by the generated IDL. It provides market creation, on-chain quotes and buys, wallet and transaction status, funded positions, resolution, cancellation, claims, and sponsor surplus. Funded mode is disabled on public previews and against Devnet. It requires a loopback page, a loopback RPC endpoint, the expected local genesis hash, and a verified genesis-loaded SBF binary SHA-256. All transaction testing uses local fixture SOL.
+
+The sponsor is trusted to report the winning outcome. The program stores an evidence hash without authenticating the evidence. Funded Devnet compatibility and a separately approved rollout remain pending.
