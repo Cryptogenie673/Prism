@@ -1,0 +1,10 @@
+[toolchain]
+anchor_version = "0.32.1"
+solana_version = "2.3.0"
+
+[programs.devnet]
+fuzzy_markets = "83xZCXAXJKtXsXgqDu3cfFxBnNr9tg1SGJDfCHFsftkq"
+
+[provider]
+cluster = "devnet"
+wallet = "~/.config/solana/id.json"

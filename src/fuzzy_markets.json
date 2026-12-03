@@ -83,7 +83,10 @@
         },
         {
           "name": "authority",
-          "signer": true
+          "signer": true,
+          "relations": [
+            "market"
+          ]
         }
       ],
       "args": [
