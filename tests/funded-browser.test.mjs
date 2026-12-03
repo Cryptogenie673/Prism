@@ -236,6 +236,39 @@ test('unconfigured deployment keeps the existing demo available and funded actio
   } finally { await page.close(); }
 });
 
+test('mobile demo carries the traded book into Analysis with a complete fallback feed', async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const observed = Math.floor(Date.now() / 1000);
+  await page.route('https://data-api.binance.vision/**', route =>
+    route.fulfill({ status: 429, headers: { 'access-control-allow-origin': '*' } }));
+  await page.route('https://api.coingecko.com/**', route => route.fulfill({
+    headers: { 'access-control-allow-origin': '*' },
+    json: Object.fromEntries(Object.entries({ bitcoin: 90000, ethereum: 3000, solana: 150, binancecoin: 600 })
+      .map(([asset, usd]) => [asset, { usd, last_updated_at: observed }]))
+  }));
+  try {
+    await page.goto(disabledSite);
+    await page.locator('.selection-button').filter({ hasText: 'SOL' }).click();
+    await page.locator('.selection-button').filter({ hasText: 'ETH' }).click();
+    await page.getByRole('button', { name: 'Buy shares', exact: true }).click();
+    await page.getByRole('button', { name: 'Analysis', exact: true }).click();
+    await page.getByText('Live · CoinGecko · USD').waitFor();
+    await page.getByText('3,000 USD', { exact: true }).waitFor();
+    for (const [name, implied] of [['Solana', '26.2%'], ['Bitcoin', '23.8%'], ['Ethereum', '26.2%']]) {
+      await page.locator('.price-card').filter({ hasText: name }).getByText('market ' + implied).waitFor();
+    }
+    const level = page.locator('.analysis-card').filter({ hasText: 'Hypothetical BTC threshold' });
+    await level.getByLabel('Scenario YES price (%)').fill('70');
+    await level.getByText('70.0%', { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    await page.getByRole('button', { name: 'Portfolio', exact: true }).click();
+    await page.locator('.position-card').filter({ hasText: 'SOL or ETH' }).waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
 test('browser signs local funded creation, both purchase modes, sponsor resolution and portfolio claim', async () => {
   let page = await pageWithWallet();
   try {
@@ -253,6 +286,7 @@ test('browser signs local funded creation, both purchase modes, sponsor resoluti
     await page.close();
     page = await pageWithWallet(1);
     await page.getByLabel('Market', { exact: true }).selectOption({ label });
+    await page.getByRole('checkbox', { name: 'No', exact: true }).check();
     await page.getByLabel('Quantity', { exact: true }).fill('2');
     await page.getByRole('button', { name: 'Get on-chain quote' }).click();
     for (const copy of ['Estimated network fee', 'Maximum trade cost before fees and rent',
@@ -277,6 +311,7 @@ test('browser signs local funded creation, both purchase modes, sponsor resoluti
     await page.getByRole('button', { name: 'Funded portfolio', exact: true }).click();
     const position = page.getByRole('article').filter({ hasText: label });
     await position.getByText('Yes · potential payout 0.022 SOL').waitFor();
+    await position.getByText('No · potential payout 0.026 SOL').waitFor();
 
     await page.close();
     page = await pageWithWallet();

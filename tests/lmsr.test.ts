@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { ASSETS } from '../src/assets.ts';
+import { runFuzzy } from '../src/fuzzy.ts';
+import { fetchLivePrices } from '../src/priceFeeds.ts';
 import {
   LIQUIDITY,
   calculateTrade,
@@ -91,4 +94,50 @@ test('weighted trades reject invalid weights and quantities', () => {
   for (const quantity of [0, -1, NaN, Infinity]) {
     assert.throws(() => calculateWeightedTrade(q, [1, 0, 0, 0], quantity), /Invalid weighted prediction/);
   }
+});
+
+test('Analysis derives basket quotes and every payoff from canonical LMSR functions', () => {
+  const prices = { SOL: 150, BTC: 90_000, ETH: 3_000, BNB: 600 };
+  const books = [[0, 0, 0, 0], [15, 45, 85, 125], [350, 25, 17, 93]];
+  const selections = [[1, 0, 1, 0], [1, 0.6, 0.25, 0], [0.25, 0.25, 0.25, 0.25]];
+  for (const q of books) {
+    for (const weights of selections) {
+      const budget = 10;
+      const basket = runFuzzy({
+        assets: ASSETS, q, weights, prices, startPrices: prices,
+        stakeUsd: budget, paths: 32, nowTs: 1000, endTs: 2000,
+      });
+      const quoted = calculateWeightedTrade(q, weights, basket.shares);
+      assert.ok(basket.cost <= budget);
+      assertClose(basket.cost, budget);
+      assert.equal(basket.cost, quoted.cost);
+      assert.deepEqual(basket.marketProbs, probabilities(q));
+      assert.deepEqual(basket.newMarketProbs, quoted.probabilities);
+      for (const [i, asset] of ASSETS.entries()) {
+        assert.equal(basket.payoffs[i], weightedPayout(weights, basket.shares, i), asset);
+        assert.equal(basket.profits[i], basket.payoffs[i] - basket.cost, asset);
+      }
+    }
+  }
+});
+
+test('Analysis falls back as a whole snapshot and rejects stale or untimestamped quotes', async ({ mock }) => {
+  const now = Date.now();
+  const coinGecko = { bitcoin: 90000, ethereum: 3000, solana: 150, binancecoin: 600 };
+  let fresh = true;
+  const fetchMock = mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.startsWith('https://data-api.binance.vision/')) {
+      const stale = url.includes('BNBUSDT');
+      return Response.json([{ price: '123', time: now - (stale ? 120_000 : 0) }]);
+    }
+    return Response.json(Object.fromEntries(Object.entries(coinGecko).map(([id, usd]) =>
+      [id, { usd, last_updated_at: fresh ? Math.floor(now / 1000) : undefined }])));
+  });
+  const result = await fetchLivePrices(ASSETS);
+  assert.equal(result.source, 'CoinGecko');
+  assert.equal(result.quote, 'USD');
+  assert.deepEqual(result.prices, { SOL: 150, BTC: 90000, ETH: 3000, BNB: 600 });
+  assert.equal(fetchMock.mock.callCount(), 5);
+  fresh = false;
+  await assert.rejects(fetchLivePrices(ASSETS), /Binance:.*CoinGecko:.*observation time/);
 });

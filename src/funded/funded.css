@@ -52,6 +52,9 @@
   color: #f4f5f7;
   font: inherit;
 }
+.funded-outcomes { display: flex; flex-wrap: wrap; gap: .75rem; border: 0; padding: 0; margin: 0; }
+.funded-outcomes legend { margin-bottom: .35rem; }
+.funded-outcomes label { display: flex; align-items: center; gap: .35rem; }
 .funded-input-grid, .funded-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .8rem; width: 100%; }
 .funded-stats { margin: 0; }
 .funded-stats div { padding: .55rem .7rem; background: #191f27; border: 1px solid #282f38; border-radius: .45rem; }

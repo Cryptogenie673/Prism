@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import {
   probabilities,
   weightedValue,
@@ -6,11 +6,13 @@ import {
   weightedPayout
 } from './lmsr';
 import WalletConnect from './WalletConnect';
+import { ASSETS, ASSET_DETAILS } from './assets';
 import './App.css';
 
-const outcomes = ['SOL', 'BTC', 'ETH', 'BNB'];
-const colors = ['#c5f36b', '#f7931a', '#8495ff', '#f3ba2f'];
-const names = ['Solana', 'Bitcoin', 'Ethereum', 'BNB'];
+const Analysis = lazy(() => import('./Analysis'));
+const outcomes = ASSETS;
+const colors = ASSETS.map(asset => ASSET_DETAILS[asset].color);
+const names = ASSETS.map(asset => ASSET_DETAILS[asset].name);
 
 type Position = {
   id: number;
@@ -31,7 +33,7 @@ function App() {
   const [history, setHistory] = useState<number[][]>([
     [0.25, 0.25, 0.25, 0.25]
   ]);
-  const [page, setPage] = useState<'markets' | 'portfolio'>('markets');
+  const [page, setPage] = useState<'markets' | 'portfolio' | 'analysis'>('markets');
 
   const resolved = winner !== null;
   const prices = probabilities(q);
@@ -189,6 +191,13 @@ function App() {
             onClick={() => setPage('portfolio')}
           >
             Portfolio
+          </button>
+
+          <button
+            className={page === 'analysis' ? 'nav-active' : ''}
+            onClick={() => setPage('analysis')}
+          >
+            Analysis
           </button>
         </nav>
 
@@ -651,6 +660,12 @@ function App() {
 
           </section>
 
+        )}
+
+        {page === 'analysis' && (
+          <Suspense fallback={<p role="status">Loading Analysis…</p>}>
+            <Analysis q={q} />
+          </Suspense>
         )}
 
         <details className="demo-controls">

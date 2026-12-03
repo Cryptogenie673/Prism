@@ -298,7 +298,7 @@ function Purchase({ client, market, slot, wallet, run, disabled }: {
   client: FundedClient; market: Market; slot: bigint; wallet: PublicKey | null; run: Run; disabled: boolean
 }) {
   const [mode, setMode] = useState('standard');
-  const [standard, setStandard] = useState(0);
+  const [standard, setStandard] = useState(() => [market.outcomes[0]]);
   const [weights, setWeights] = useState(['100', '0', '0', '0']);
   const [quantity, setQuantity] = useState('1');
   const [tolerance, setTolerance] = useState('0');
@@ -318,9 +318,10 @@ function Purchase({ client, market, slot, wallet, run, disabled }: {
       const shares = parseUnsigned(quantity, 1000n, 'Quantity');
       if (shares === 0n) throw new Error('Buy at least one share.');
       const bps = parseUnsigned(tolerance, 1000n, 'Slippage tolerance');
-      const selection = { weights: mode === 'standard'
-        ? Array.from({ length: 4 }, (_, i) => i === standard ? 10_000 : 0)
-        : selectionWeights(weights, market.outcomes.length), quantity: shares };
+      const percentages = mode === 'standard'
+        ? market.outcomes.map(outcome => standard.includes(outcome) ? '100' : '0')
+        : weights;
+      const selection = { weights: selectionWeights(percentages, market.outcomes.length), quantity: shares };
       const quote = await client.quote(market, wallet, selection);
       const cap = quoteCap(quote.cost, bps);
       const { ixs, rent } = await client.buy(market, wallet, selection, quote, cap);
@@ -345,9 +346,15 @@ function Purchase({ client, market, slot, wallet, run, disabled }: {
     <Field label="Prediction type"><select value={mode} onChange={event => setMode(event.target.value)}>
       <option value="standard">Standard</option><option value="weighted">Weighted</option>
     </select></Field>
-    {mode === 'standard' ? <Field label="Outcome"><select value={standard} onChange={event => setStandard(Number(event.target.value))}>
-      {market.outcomes.map((name, i) => <option key={name} value={i}>{name}</option>)}
-    </select></Field> : <div className="funded-input-grid">{market.outcomes.map((name, i) =>
+    {mode === 'standard' ? <fieldset className="funded-outcomes">
+      <legend>Outcomes</legend>
+      {market.outcomes.map(name => <label key={name}>
+        <input type="checkbox" checked={standard.includes(name)} onChange={event => {
+          const checked = event.target.checked;
+          setStandard(current => checked ? [...current, name] : current.filter(outcome => outcome !== name));
+        }} /> {name}
+      </label>)}
+    </fieldset> : <div className="funded-input-grid">{market.outcomes.map((name, i) =>
       <Field key={name} label={name + ' weight (%)'}><input inputMode="decimal" value={weights[i]} onChange={event =>
         setWeights(current => current.map((value, j) => j === i ? event.target.value : value))} required /></Field>)}</div>}
     <div className="funded-input-grid">
