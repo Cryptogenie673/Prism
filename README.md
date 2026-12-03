@@ -13,11 +13,14 @@ npm test
 
 Run `npm run dev` to try the virtual-credit market. The wallet balance uses Solana Devnet.
 
-For the legacy Anchor program, use Anchor CLI 0.32.1 and Solana CLI 2.3.0. From the repository root, run:
+For the legacy Anchor program, use Anchor CLI 0.32.1 and Solana CLI 2.3.0. The workspace selects stable Rust for host checks and IDL generation. Keep host builds on stable to avoid the affected nightly AVX-512 backend in the locked `curve25519-dalek` version. Solana uses its bundled compiler for the SBF build. [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0620)
+
+From the repository root, run:
 
 ```sh
 cargo fmt --all --check
 cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked
 cargo build-sbf -- --locked
 mkdir -p target/idl
 anchor idl build --out "$PWD/target/idl/fuzzy_markets.json" -- --locked
