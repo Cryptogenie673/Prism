@@ -1,6 +1,6 @@
 import { ASSETS } from './assets.ts';
 import { formatCredits } from './demoTrade.ts';
-import { demoTradeRisk } from './demoTradingHelper.ts';
+import { demoTradeRisk } from './demoRiskModel.ts';
 
 const oddsLabel = (probability: number) => `${(probability * 100).toFixed(1)}%`;
 const modelOddsLabel = (probability: number) =>
@@ -8,7 +8,7 @@ const modelOddsLabel = (probability: number) =>
 const modelCredits = (cents: number | null) =>
   cents === null ? 'Unavailable' : `${formatCredits(BigInt(Math.round(cents)))} credits`;
 
-export default function DemoTradingHelper({ charge, payouts, marketOdds, modelOdds, quotedOdds, expired = false }: {
+export default function PredictionRiskPanel({ charge, payouts, marketOdds, modelOdds, quotedOdds, expired = false }: {
   charge: bigint;
   payouts: readonly bigint[];
   marketOdds: readonly number[];

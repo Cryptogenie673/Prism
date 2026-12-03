@@ -4,8 +4,8 @@ import { formatCredits, parseCredits, quoteDemoBudget } from './demoTrade';
 import { countdown, isTradable, marketFor, timeframeIds, TIMEFRAMES, type Timeframe } from './demoMarkets';
 import { useDemoMarkets } from './useDemoMarkets';
 import DemoPortfolio from './DemoPortfolio';
-import DemoTradingHelper from './DemoTradingHelper';
-import { estimateDemoWinner } from './demoTradingHelper';
+import PredictionRiskPanel from './PredictionRiskPanel.tsx';
+import { estimateDemoWinner } from './demoRiskModel.ts';
 import WalletConnect from './WalletConnect';
 import { ASSETS, ASSET_DETAILS } from './assets';
 import './App.css';
@@ -447,7 +447,7 @@ function App() {
                       <span>Unspent (share precision or limit)</span>
                       <strong>{formatCredits(trade.remainder)} credits</strong>
                     </div>}
-                    <DemoTradingHelper charge={trade.charge} payouts={trade.payouts} marketOdds={prices}
+                    <PredictionRiskPanel charge={trade.charge} payouts={trade.payouts} marketOdds={prices}
                       modelOdds={modelOdds} quotedOdds={trade.probabilities} />
                   </div>
                 )}

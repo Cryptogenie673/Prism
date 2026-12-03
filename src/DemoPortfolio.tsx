@@ -2,8 +2,8 @@ import { useMemo } from 'react';
 import { ASSETS } from './assets.ts';
 import { countdown, positionResult, TIMEFRAMES, type DemoLedger } from './demoMarkets.ts';
 import { demoPayout, formatCredits } from './demoTrade.ts';
-import DemoTradingHelper from './DemoTradingHelper.tsx';
-import { estimateDemoWinner } from './demoTradingHelper.ts';
+import PredictionRiskPanel from './PredictionRiskPanel.tsx';
+import { estimateDemoWinner } from './demoRiskModel.ts';
 import { probabilities } from './lmsr.ts';
 import type { LivePrices } from './priceFeeds.ts';
 
@@ -78,7 +78,7 @@ export default function DemoPortfolio({ ledger, now, globalLive, usLive, onMarke
           </p>}
           <div className="summary-row"><span>Shares</span><strong>{position.shares}</strong></div>
           <div className="summary-row"><span>Amount spent</span><strong>{formatCredits(position.cost)} credits</strong></div>
-          {result.payout === null ? outlook && <DemoTradingHelper charge={position.cost}
+          {result.payout === null ? outlook && <PredictionRiskPanel charge={position.cost}
             payouts={ASSETS.map((_, i) => demoPayout(position.weights, position.shares, i))}
             marketOdds={outlook.marketOdds} modelOdds={expired ? null : outlook.modelOdds} expired={expired} /> : <>
             <div className="summary-row">

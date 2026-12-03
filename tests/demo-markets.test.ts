@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   applyMarketEvidence, countdown, emptyDemoLedger, ensureMarkets, highestReturn, isTradable, marketFor,
@@ -6,7 +7,7 @@ import {
 } from '../src/demoMarkets.ts';
 import { ASSETS, type Asset } from '../src/assets.ts';
 import { fetchBoundaryPrices, livePricesFresh, type LivePrices } from '../src/priceFeeds.ts';
-import { demoTradeRisk, estimateDemoWinner } from '../src/demoTradingHelper.ts';
+import { demoTradeRisk, estimateDemoWinner } from '../src/demoRiskModel.ts';
 import { demoPayout, quoteDemoBudget } from '../src/demoTrade.ts';
 
 const now = Date.UTC(2026, 10, 1, 12, 4);
@@ -17,6 +18,18 @@ function snapshot(boundary: number, values: bigint[]): BoundaryPrices {
 }
 const opening = snapshot(window.startsAt, [100n, 1000n, 200n, 100n]);
 const closing = snapshot(window.endsAt, [90n, 800n, 150n, 50n]);
+
+test('frontend modules have distinct case-insensitive import paths', () => {
+  const paths = new Map<string, string>();
+  const extension = /\.(?:[cm]?[jt]s|[jt]sx)$/i;
+  for (const filename of readdirSync(new URL('../src/', import.meta.url), { recursive: true })) {
+    if (!extension.test(filename)) continue;
+    const key = filename.replaceAll('\\', '/').replace(extension, '').toLowerCase();
+    const existing = paths.get(key);
+    assert.equal(existing, undefined, `Ambiguous import path for ${existing} and ${filename}`);
+    paths.set(key, filename);
+  }
+});
 
 test('ticket and Portfolio risk use exact weighted payouts after rounding and share limits', () => {
   const weights = [0.05, 1, 0.6, 0];
