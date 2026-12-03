@@ -6,32 +6,27 @@ import {
 import {
   WalletMultiButton
 } from '@solana/wallet-adapter-react-ui';
-import { LAMPORTS_PER_SOL } from '@solana/web3.js';
+import { LAMPORTS_PER_SOL, type PublicKey } from '@solana/web3.js';
 
-export default function WalletConnect() {
-  const { publicKey, connected } = useWallet();
+function WalletBalance({ publicKey }: { publicKey: PublicKey }) {
   const { connection } = useConnection();
-
-  const [balance, setBalance] = useState<number | null>(null);
+  const [result, setResult] = useState<{
+    connection: typeof connection;
+    balance: number | null;
+  } | null>(null);
 
   useEffect(() => {
     let active = true;
 
-    setBalance(null);
-
-    if (!publicKey || !connected) return;
-
     async function loadBalance() {
       try {
-        if (!publicKey) return;
-
         const lamports = await connection.getBalance(publicKey);
 
         if (active) {
-          setBalance(lamports / LAMPORTS_PER_SOL);
+          setResult({ connection, balance: lamports / LAMPORTS_PER_SOL });
         }
       } catch {
-        if (active) setBalance(null);
+        if (active) setResult({ connection, balance: null });
       }
     }
 
@@ -40,7 +35,14 @@ export default function WalletConnect() {
     return () => {
       active = false;
     };
-  }, [publicKey, connected, connection]);
+  }, [publicKey, connection]);
+
+  const balance = result?.connection === connection ? result.balance : null;
+  return balance === null ? 'Unavailable' : `${balance.toFixed(4)} SOL`;
+}
+
+export default function WalletConnect() {
+  const { publicKey, connected } = useWallet();
 
   return (
     <div className="wallet-connect">
@@ -51,9 +53,9 @@ export default function WalletConnect() {
           marginBottom: '6px'
         }}>
           Devnet: {
-            balance === null
-              ? 'Unavailable'
-              : `${balance.toFixed(4)} SOL`
+            publicKey
+              ? <WalletBalance key={publicKey.toBase58()} publicKey={publicKey} />
+              : 'Unavailable'
           }
         </small>
       )}
