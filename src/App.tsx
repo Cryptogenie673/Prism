@@ -1,6 +1,9 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { probabilities, weightedValue } from './lmsr';
-import { demoPayout, formatCredits, INITIAL_DEMO_BALANCE, parseCredits, quoteDemoBudget } from './demoTrade';
+import { formatCredits, parseCredits, quoteDemoBudget } from './demoTrade';
+import { countdown, isTradable, marketFor, timeframeIds, TIMEFRAMES, type Timeframe } from './demoMarkets';
+import { useDemoMarkets } from './useDemoMarkets';
+import DemoPortfolio from './DemoPortfolio';
 import { maximumLoss } from './tradeAmounts';
 import WalletConnect from './WalletConnect';
 import { ASSETS, ASSET_DETAILS } from './assets';
@@ -11,35 +14,29 @@ const outcomes = ASSETS;
 const colors = ASSETS.map(asset => ASSET_DETAILS[asset].color);
 const names = ASSETS.map(asset => ASSET_DETAILS[asset].name);
 
-type Position = {
-  id: number;
-  prediction: string;
-  shares: number;
-  cost: bigint;
-  weights: number[];
-};
-
-function initialLedger() {
-  return {
-    q: [0, 0, 0, 0],
-    balance: INITIAL_DEMO_BALANCE,
-    positions: [] as Position[],
-    winner: null as number | null,
-    history: [[0.25, 0.25, 0.25, 0.25]]
-  };
-}
+const priceLabel = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
 
 function App() {
-  const [ledger, setLedger] = useState(initialLedger);
-  const { q, balance, positions, winner, history } = ledger;
+  const [timeframe, setTimeframe] = useState<Timeframe>('5m');
   const [weights, setWeights] = useState([0, 0, 0, 0]);
   const [mode, setMode] = useState<'standard' | 'custom'>('standard');
   const [amount, setAmount] = useState('10');
   const [page, setPage] = useState<'markets' | 'portfolio' | 'analysis'>('markets');
+  const [tradeError, setTradeError] = useState('');
+  const [placing, setPlacing] = useState(false);
+  const inFlight = useRef(false);
 
-  const resolved = winner !== null;
+  const { ledger, now, storageError, live, liveUnavailable, buy } = useDemoMarkets(page === 'markets');
+  const next = marketFor(timeframe, now);
+  const market = ledger?.markets[next.id] ?? next;
+  const { q, history } = market;
+  const tradingOpen = Boolean(ledger && !storageError && isTradable(market, now));
   const prices = probabilities(q);
   const value = weightedValue(q, weights);
+  const past = Object.values(ledger?.markets ?? {}).filter(entry =>
+    entry.timeframe === timeframe && entry.endsAt <= now)
+    .sort((a, b) => b.endsAt - a.endsAt).slice(0, 3);
+  const comparable = live?.source === 'Binance' && live.quote === market.open?.quote;
 
   let budget = 0n;
   let amountError = '';
@@ -51,8 +48,8 @@ function App() {
       amountError = error instanceof Error ? error.message : 'Enter a valid spending amount.';
     }
   }
-  const trade = resolved ? null : quoteDemoBudget(q, weights, budget);
-  const insufficient = trade !== null && trade.charge > balance;
+  const trade = useMemo(() => quoteDemoBudget(q, weights, budget), [q, weights, budget]);
+  const insufficient = trade !== null && ledger !== null && trade.charge > ledger.balance;
 
   const prediction = weights
     .map((weight, index) =>
@@ -65,73 +62,32 @@ function App() {
     .filter(Boolean)
     .join(' or ');
 
-  const canTrade = !resolved && trade !== null && !insufficient;
-  const totalSpent = positions.reduce((total, position) => total + position.cost, 0n);
+  const canTrade = tradingOpen && !placing && trade !== null && !insufficient;
 
-  function changeMode(next: 'standard' | 'custom') {
-    if (resolved) return;
-    setMode(next);
+  function changeMode(nextMode: 'standard' | 'custom') {
+    setMode(nextMode);
     setWeights([0, 0, 0, 0]);
+    setTradeError('');
   }
 
-  function toggleOutcome(index: number) {
-    if (resolved) return;
-
-    setWeights(previous =>
-      previous.map((weight, i) =>
-        i === index ? (weight === 1 ? 0 : 1) : weight
-      )
-    );
+  function updateWeight(index: number, weight: number) {
+    setWeights(previous => previous.map((value, i) => i === index ? weight : value));
+    setTradeError('');
   }
 
-  function updateWeight(index: number, amount: number) {
-    if (resolved) return;
-
-    setWeights(previous =>
-      previous.map((weight, i) =>
-        i === index ? amount / 100 : weight
-      )
-    );
-  }
-
-  function executeTrade() {
-    if (!canTrade || !trade) return;
-
-    const position: Position = {
-      id: positions.length + 1,
-      prediction,
-      shares: trade.shares,
-      cost: trade.charge,
-      weights: [...weights]
-    };
-
-    setLedger(current => current === ledger ? {
-      ...current,
-      positions: [position, ...current.positions],
-      balance: current.balance - trade.charge,
-      q: trade.newQ,
-      history: [...current.history, trade.probabilities]
-    } : current);
-  }
-
-  function resolveMarket(index: number) {
-    if (resolved || !window.confirm(`Confirm ${outcomes[index]} as the winner?`)) return;
-
-    setLedger(current => current.winner !== null ? current : {
-      ...current,
-      winner: index,
-      balance: current.balance + current.positions.reduce(
-        (total, position) => total + demoPayout(position.weights, position.shares, index),
-        0n
-      )
-    });
-  }
-
-  function resetMarket() {
-    setWeights([0, 0, 0, 0]);
-    setMode('standard');
-    setAmount('10');
-    setLedger(initialLedger());
+  async function executeTrade() {
+    if (!canTrade || inFlight.current) return;
+    inFlight.current = true;
+    setPlacing(true);
+    setTradeError('');
+    try {
+      await buy(market.id, history.length - 1, budget, weights, prediction);
+    } catch (error) {
+      setTradeError(error instanceof Error ? error.message : 'The prediction could not be saved.');
+    } finally {
+      inFlight.current = false;
+      setPlacing(false);
+    }
   }
 
   function chartPoints(index: number) {
@@ -182,7 +138,7 @@ function App() {
 
         <div className="wallet-display">
           <small>Demo balance</small>
-          <strong>{formatCredits(balance)} credits</strong>
+          <strong>{ledger ? `${formatCredits(ledger.balance)} credits` : '—'}</strong>
         </div>
 
         <WalletConnect />
@@ -194,23 +150,24 @@ function App() {
         {page === 'markets' && (
           <>
             <div className="market-header">
-
-              <div className="market-category">
-                Crypto / Monthly performance
-              </div>
-
-              <h1>
-                Which cryptocurrency will perform best this month?
-              </h1>
-
-              <span className="market-status">
-                {resolved ? 'Resolved' : 'Open market'}
-              </span>
-
-              {winner !== null && (
-                <p>Winner: {outcomes[winner]}</p>
-              )}
-
+              <h1>Which cryptocurrency will perform best?</h1>
+              <nav className="market-timeframes" aria-label="Market timeframe">
+                {timeframeIds.map(id => {
+                  const scheduled = marketFor(id, now);
+                  return <button key={id} aria-pressed={id === timeframe} type="button"
+                    onClick={() => { setTimeframe(id); setTradeError(''); }}>
+                    {TIMEFRAMES[id].label} <span aria-hidden="true">{countdown(scheduled.endsAt, now)}</span>
+                  </button>;
+                })}
+              </nav>
+              <p className="market-clock">
+                <span className="market-status">{tradingOpen ? 'Open market' : 'Waiting for opening prices'}</span>
+                <span>Closes in <strong data-testid="market-countdown">{countdown(market.endsAt, now)}</strong></span>
+                <time dateTime={new Date(market.endsAt).toISOString()}>
+                  {new Date(market.endsAt).toISOString().slice(0, 16).replace('T', ' ')} UTC
+                </time>
+              </p>
+              {storageError && <p role="alert">{storageError}</p>}
             </div>
 
             <div className="trading-layout">
@@ -275,6 +232,31 @@ function App() {
 
                 </div>
 
+                <section className="outcomes-card">
+                  <h3>Cryptocurrency performance</h3>
+                  <p className="muted-note">{live ? `Live · ${live.source} · ${live.quote}`
+                    : liveUnavailable ? 'Live prices unavailable' : 'Loading live prices…'}</p>
+                  <table className="market-price-table">
+                    <thead><tr><th>Asset</th><th>Open (USDT)</th><th>Current{live ? ` (${live.quote})` : ''}</th><th>Return</th></tr></thead>
+                    <tbody>{ASSETS.map(asset => {
+                      const open = market.open ? Number(market.open.prices[asset]) / 1e8 : null;
+                      const current = live?.prices[asset];
+                      const observation = live?.observedAt[asset] ?? 0;
+                      const change = comparable && open && current && observation >= market.startsAt
+                        ? (current / open - 1) * 100 : null;
+                      return <tr key={asset}>
+                        <th scope="row">{asset}</th>
+                        <td>{open !== null ? priceLabel.format(open) : '—'}</td>
+                        <td title={live ? new Date(live.observedAt[asset]).toISOString() : undefined}>
+                          {current !== undefined ? priceLabel.format(current) : '—'}
+                        </td>
+                        <td>{change !== null ? `${change > 0 ? '+' : ''}${change.toFixed(2)}%` : '—'}</td>
+                      </tr>;
+                    })}</tbody>
+                  </table>
+                  <p className="muted-note">Settlement uses Binance spot USDT candles at the UTC boundaries.</p>
+                </section>
+
                 <div className="outcomes-card">
 
                   <h3>Outcomes</h3>
@@ -326,7 +308,7 @@ function App() {
 
                   <button
                     className={mode === 'standard' ? 'active-mode' : ''}
-                    disabled={resolved}
+                    disabled={placing}
                     onClick={() => changeMode('standard')}
                   >
                     Standard
@@ -334,7 +316,7 @@ function App() {
 
                   <button
                     className={mode === 'custom' ? 'active-mode' : ''}
-                    disabled={resolved}
+                    disabled={placing}
                     onClick={() => changeMode('custom')}
                   >
                     Custom
@@ -358,8 +340,8 @@ function App() {
 
                       <button
                         className="selection-button"
-                        disabled={resolved}
-                        onClick={() => toggleOutcome(i)}
+                        disabled={placing}
+                        onClick={() => updateWeight(i, weights[i] === 1 ? 0 : 1)}
                       >
 
                         <span>
@@ -390,10 +372,10 @@ function App() {
                           min="0"
                           max="100"
                           step="5"
-                          disabled={resolved}
+                          disabled={placing}
                           value={Math.round(weights[i] * 100)}
                           onChange={e =>
-                            updateWeight(i, Number(e.target.value))
+                            updateWeight(i, Number(e.target.value) / 100)
                           }
                         />
 
@@ -429,9 +411,9 @@ function App() {
                     id="spending-amount"
                     inputMode="decimal"
                     value={amount}
-                    disabled={resolved}
+                    disabled={placing}
                     aria-invalid={Boolean(amountError)}
-                    onChange={event => setAmount(event.target.value)}
+                    onChange={event => { setAmount(event.target.value); setTradeError(''); }}
                   />
                 </div>
 
@@ -467,8 +449,9 @@ function App() {
                   </div>
                 )}
                 {insufficient && <p role="alert">Insufficient demo credits for this quote.</p>}
-                <button className="primary-button" disabled={!canTrade} onClick={executeTrade}>
-                  {resolved ? 'Market closed' : 'Buy prediction'}
+                {tradeError && <p role="alert">{tradeError}</p>}
+                <button className="primary-button" disabled={!canTrade} onClick={() => void executeTrade()}>
+                  {placing ? 'Saving prediction…' : 'Buy prediction'}
                 </button>
 
                 <small className="demo-label">
@@ -481,145 +464,9 @@ function App() {
           </>
         )}
 
-        {page === 'portfolio' && (
-
-          <section className="portfolio-page">
-
-            <h1>Portfolio</h1>
-
-            <div className="portfolio-stats">
-
-              <div>
-                <small>Available balance</small>
-                <h2>{formatCredits(balance)}</h2>
-              </div>
-
-              <div>
-                <small>Total spent</small>
-                <h2>{formatCredits(totalSpent)}</h2>
-              </div>
-
-              <div>
-                <small>Positions</small>
-                <h2>{positions.length}</h2>
-              </div>
-
-            </div>
-
-            {positions.length === 0 && (
-
-              <div className="empty-state">
-
-                <h3>No positions yet</h3>
-
-                <p>
-                  Your purchased predictions will appear here.
-                </p>
-
-                <button onClick={() => setPage('markets')}>
-                  Explore markets
-                </button>
-
-              </div>
-
-            )}
-
-            {positions.map(position => {
-
-              const payout = winner !== null
-                ? demoPayout(position.weights, position.shares, winner)
-                : 0n;
-
-              const profit = payout - position.cost;
-
-              return (
-
-                <div className="position-card" key={position.id}>
-
-                  <div className="section-heading">
-
-                    <h3>{position.prediction}</h3>
-
-                    <span className="market-status">
-                      {resolved ? 'Settled' : 'Open'}
-                    </span>
-
-                  </div>
-
-                  <div className="summary-row">
-
-                    <span>Shares</span>
-                    <strong>{position.shares}</strong>
-
-                  </div>
-
-                  <div className="summary-row">
-
-                    <span>Amount spent</span>
-
-                    <strong>
-                      {formatCredits(position.cost)} credits
-                    </strong>
-
-                  </div>
-
-                  {!resolved ? (
-                    <>
-
-                      <h3>Possible payouts</h3>
-
-                      {outcomes.map((outcome, i) => (
-                        <div className="summary-row" key={outcome}>
-
-                          <span>{outcome}</span>
-
-                          <strong>
-                            {formatCredits(demoPayout(position.weights, position.shares, i))} credits
-                          </strong>
-
-                        </div>
-                      ))}
-
-                    </>
-                  ) : (
-                    <>
-
-                      <div className="summary-row">
-
-                        <span>Final payout</span>
-
-                        <strong>
-                          {formatCredits(payout)} credits
-                        </strong>
-
-                      </div>
-
-                      <div className="summary-row">
-
-                        <span>Net P&L</span>
-
-                        <strong style={{
-                          color: profit >= 0n
-                            ? '#c5f36b'
-                            : '#ef4444'
-                        }}>
-                          {profit >= 0n ? '+' : ''}
-                          {formatCredits(profit)} credits
-                        </strong>
-
-                      </div>
-
-                    </>
-                  )}
-
-                </div>
-
-              );
-            })}
-
-          </section>
-
-        )}
+        {page === 'portfolio' && (ledger
+          ? <DemoPortfolio ledger={ledger} now={now} onMarkets={() => setPage('markets')} />
+          : <p role="status">{storageError || 'Loading your portfolio…'}</p>)}
 
         {page === 'analysis' && (
           <Suspense fallback={<p role="status">Loading Analysis…</p>}>
@@ -627,30 +474,21 @@ function App() {
           </Suspense>
         )}
 
-        <details className="demo-controls">
-
-          <summary>Demo controls</summary>
-
-          <h3>Resolve market</h3>
-
-          {outcomes.map((outcome, i) => (
-            <button
-              key={outcome}
-              disabled={resolved}
-              onClick={() => resolveMarket(i)}
-            >
-              {outcome} wins
-            </button>
-          ))}
-
-          <button onClick={resetMarket}>
-            Reset market
-          </button>
-
-        </details>
+        {page === 'markets' && past.length > 0 && <section className="outcomes-card market-results">
+          <h3>Recent {TIMEFRAMES[timeframe].label.toLowerCase()} markets</h3>
+          <ul>{past.map(entry => <li key={entry.id}>
+            <time dateTime={new Date(entry.endsAt).toISOString()}>
+              {new Date(entry.endsAt).toISOString().slice(0, 16).replace('T', ' ')} UTC
+            </time>
+            {' · '}
+            {!entry.resolution ? 'Awaiting settlement' : entry.resolution.kind === 'winner'
+              ? `Winner: ${entry.resolution.winner}`
+              : entry.resolution.reason === 'tie' ? 'Voided · tie' : 'Voided · settlement prices unavailable'}
+          </li>)}</ul>
+        </section>}
 
         <footer className="footer">
-          Fuzzy Markets · Dev prototype
+          Fuzzy Markets · Virtual-credit demo
         </footer>
 
       </main>

@@ -120,8 +120,7 @@ html body {
 }
 
 .app-shell button:focus-visible,
-.app-shell input:focus-visible,
-.demo-controls summary:focus-visible {
+.app-shell input:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 4px;
 }
@@ -591,29 +590,7 @@ html body {
   margin: 8px 0 20px;
 }
 
-/* Demo controls and footer */
-
-.demo-controls {
-  margin-top: 32px;
-  padding-top: 20px;
-  border-top: 1px solid var(--border);
-}
-
-.demo-controls summary {
-  width: fit-content;
-  padding: 10px 0;
-  color: var(--muted);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.demo-controls h3 {
-  margin: 12px 0;
-}
-
-.demo-controls button {
-  margin: 0 8px 8px 0;
-}
+/* Footer */
 
 .footer {
   margin-top: 32px;
@@ -907,3 +884,27 @@ html body {
 .demo-quote-table caption { padding: .7rem 0 .35rem; text-align: left; color: var(--muted); }
 .demo-quote-table :is(th, td) { padding: .35rem .15rem; border-bottom: 1px solid var(--border); }
 .demo-quote-table :is(th, td):first-child { text-align: left; }
+
+.market-timeframes, .market-clock {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+.market-timeframes button {
+  border: 1px solid var(--border);
+  border-radius: .55rem;
+  background: var(--surface);
+  color: var(--text);
+  padding: .55rem .7rem;
+}
+
+.market-timeframes button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.market-timeframes span { margin-left: .3rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.market-clock { margin-top: .7rem; }
+.market-price-table { width: 100%; border-collapse: collapse; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.market-price-table :is(th, td) { padding: .52rem .15rem; text-align: right; border-bottom: 1px solid var(--border); }
+.market-price-table :is(th, td):first-child { text-align: left; }
+.market-results { margin-top: 1rem; }
+.market-results ul { padding-left: 1.2rem; }

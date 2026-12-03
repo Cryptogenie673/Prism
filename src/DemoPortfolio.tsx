@@ -1,0 +1,76 @@
+import { ASSETS } from './assets.ts';
+import { countdown, positionResult, TIMEFRAMES, type DemoLedger } from './demoMarkets.ts';
+import { demoPayout, formatCredits } from './demoTrade.ts';
+
+export default function DemoPortfolio({ ledger, now, onMarkets }: {
+  ledger: DemoLedger; now: number; onMarkets: () => void;
+}) {
+  const entries = ledger.positions.map(position => {
+    const market = ledger.markets[position.marketId];
+    return { position, market, result: positionResult(position, market) };
+  });
+  let realizedGains = 0n;
+  let realizedLosses = 0n;
+  let wins = 0;
+  let settled = 0;
+  for (const { result } of entries) {
+    if (result.net === null || result.status === 'Refunded') continue;
+    settled++;
+    if (result.net > 0n) {
+      wins++;
+      realizedGains += result.net;
+    } else {
+      realizedLosses -= result.net;
+    }
+  }
+
+  return <section className="portfolio-page">
+    <h1>Portfolio</h1>
+    <div className="portfolio-stats">
+      <div><small>Available balance</small><h2>{formatCredits(ledger.balance)}</h2></div>
+      <div><small>Realized profits</small><h2>{formatCredits(realizedGains)}</h2></div>
+      <div><small>Realized losses</small><h2>{formatCredits(realizedLosses)}</h2></div>
+      <div><small>Win rate</small><h2>{settled ? `${(wins / settled * 100).toFixed(1)}%` : '—'}</h2>
+        <small>{wins} of {settled} settled · refunds excluded</small>
+      </div>
+    </div>
+
+    {!entries.length && <div className="empty-state">
+      <h3>No positions yet</h3>
+      <p>Your purchased predictions will appear here.</p>
+      <button onClick={onMarkets}>Explore markets</button>
+    </div>}
+
+    {entries.map(({ position, market, result }) => (
+      <article className="position-card" key={position.id}>
+        <div className="section-heading">
+          <h3>{position.name}</h3>
+          <span className="market-status">{result.status}</span>
+        </div>
+        <p className="muted-note">
+          {TIMEFRAMES[market.timeframe].label} · {new Date(market.endsAt).toISOString().slice(0, 16).replace('T', ' ')} UTC
+          {result.status === 'Active' && (now < market.endsAt
+            ? ` · ${countdown(market.endsAt, now)} remaining` : ' · Awaiting settlement')}
+        </p>
+        {market.resolution?.kind === 'winner' && <p>Winner: {market.resolution.winner}</p>}
+        {market.resolution?.kind === 'void' && <p>
+          {market.resolution.reason === 'tie' ? 'Tie at the top' : 'Reliable settlement prices unavailable'}
+        </p>}
+        <div className="summary-row"><span>Shares</span><strong>{position.shares}</strong></div>
+        <div className="summary-row"><span>Amount spent</span><strong>{formatCredits(position.cost)} credits</strong></div>
+        {result.payout === null ? <>
+          <h3>Possible payouts</h3>
+          {ASSETS.map((asset, i) => <div className="summary-row" key={asset}>
+            <span>{asset}</span><strong>{formatCredits(demoPayout(position.weights, position.shares, i))} credits</strong>
+          </div>)}
+        </> : <>
+          <div className="summary-row">
+            <span>{result.status === 'Refunded' ? 'Refund credited' : 'Payout credited'}</span>
+            <strong>{formatCredits(result.payout)} credits</strong>
+          </div>
+          <div className="summary-row"><span>Net P&amp;L</span><strong>{formatCredits(result.net)} credits</strong></div>
+        </>}
+      </article>
+    ))}
+  </section>;
+}

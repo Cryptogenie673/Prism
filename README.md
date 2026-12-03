@@ -22,6 +22,20 @@ npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 
 Open http://127.0.0.1:5173 in Demo mode. No wallet is needed to trade credits. Select one or more Standard outcomes, or set Custom confidence weights, then enter a spending amount such as `10`. The ticket shows the actual charge, any unspent budget, and conditional payouts and net results. Demo charges use cents and shares use four decimal places. Winning payouts are rounded down to cents. The optional wallet balance display uses Solana Devnet.
 
+### Timed demo markets
+
+Choose **5 minutes**, **15 minutes**, **1 hour**, or **24 hours**. Windows repeat on UTC boundaries. Each window has its own LMSR book. Trade once to see the book change, then switch timeframes to check that the others are independent. Leave the page open across an expiry, or reopen it later, and check Portfolio for the resulting payout, loss, or refund. The public demo settles automatically.
+
+Opening and closing observations are the close of the fully elapsed one-minute Binance spot USDT candle immediately preceding each boundary. Every asset must have a valid observation at both boundaries. The app compares close/open ratios before rounding. Top ties void immediately when the candles are available. The browser retries unavailable data for up to two minutes after close while open. On reopening later it tries the exact historical observations before voiding. Refunds credit the recorded charge once.
+
+The current price display uses timestamped Binance trades and can fall back to CoinGecko USD. It suppresses the return when the current and opening quotes are incomparable. Both exchange hosts for settlement serve the same Binance spot market. During outages, the demo waits for verified opening prices before accepting any order.
+
+Credits, books, and market history persist in IndexedDB for the same browser profile and origin. Tabs share the saved ledger, and the browser serializes purchases and settlements. UTC market IDs and the evidence rule are the same for every browser. Separate browsers have their own liquidity, and a browser's access to the feeds can affect whether its expired market settles or refunds. Clearing site data clears the demo ledger.
+
+A future shared demo would use a small server-side collector to archive each immutable candle set by market ID, a transactional ledger with wallet or session identity, and an idempotent settlement worker that atomically finalizes a market and applies entitlements. Browser clients would read the same book and evidence from the service. This phase adds no backend.
+
+The managed Cloud proxy denied CONNECT to the Binance and CoinGecko hosts before reaching the exchanges. Test live data from a network that allows those hosts. If they are inaccessible, the app shows the feed failure and will refund already traded markets when settlement evidence is unavailable. The browser suite uses controlled HTTP fixtures and verifies these paths without network access.
+
 For fixture-SOL trading, follow [Local funded frontend](#local-funded-frontend).
 
 For the legacy Anchor program, use Anchor CLI 0.32.1 and Solana CLI 2.3.0. The workspace selects stable Rust for host checks and IDL generation. Keep host builds on stable to avoid the affected nightly AVX-512 backend in the locked `curve25519-dalek` version. Solana uses its bundled compiler for the SBF build. [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0620)
