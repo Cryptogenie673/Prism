@@ -14,6 +14,8 @@ const candleHosts: Record<SettlementVenue, readonly string[]> = {
   "Binance.US spot": [BINANCE_US],
 };
 const cooldowns = new Map<string, { until: number; message: string }>();
+const SERVER_REQUEST_MS = 8_000;
+const BROWSER_REQUEST_MS = 6_000;
 const MAX_PRICE_AGE_MS = 60_000;
 const CANDLE_PUBLICATION_MS = 2_000;
 const priceUnit = { label: "spot price", decimals: 8, max: 2n ** 64n - 1n };
@@ -46,6 +48,14 @@ function observation(price: unknown, observedAt: unknown): Observation {
   return { price: positivePrice(price), observedAt };
 }
 
+class PriceConnectionError extends Error {}
+
+export function isPriceConnectionFailure(error: unknown): boolean {
+  if (error instanceof PriceConnectionError) return true;
+  if (error instanceof AggregateError) return error.errors.length > 0 && error.errors.every(isPriceConnectionFailure);
+  return error instanceof Error && error.cause !== undefined && isPriceConnectionFailure(error.cause);
+}
+
 function proxyRejection(error: unknown) {
   for (let current = error, depth = 0; current instanceof Error && depth < 5; current = current.cause, depth++) {
     const status = current.message.match(/Proxy response \((\d{3})\)/)?.[1];
@@ -59,7 +69,7 @@ async function request(url: string, signal?: AbortSignal): Promise<unknown> {
   const origin = new URL(url).origin;
   const cooldown = cooldowns.get(origin);
   if (cooldown && cooldown.until > Date.now()) throw new Error(cooldown.message);
-  const deadline = AbortSignal.timeout(4_000);
+  const deadline = AbortSignal.timeout("window" in globalThis ? BROWSER_REQUEST_MS : SERVER_REQUEST_MS);
   let res: Response;
   try {
     res = await fetch(url, { signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
@@ -70,7 +80,7 @@ async function request(url: string, signal?: AbortSignal): Promise<unknown> {
       : proxyStatus ? `network proxy refused the HTTPS tunnel (HTTP ${proxyStatus})`
       : "window" in globalThis ? "browser could not read the exchange response (network, CORS, or regional access)"
       : "server could not connect to the exchange (check network or proxy)";
-    throw new Error(message, { cause: error });
+    throw new PriceConnectionError(message, { cause: error });
   }
   if (res.status === 429 || res.status === 418) {
     const retry = res.headers.get("Retry-After");
@@ -85,6 +95,8 @@ async function request(url: string, signal?: AbortSignal): Promise<unknown> {
   try {
     return await res.json();
   } catch (error) {
+    signal?.throwIfAborted();
+    if (deadline.aborted) throw new PriceConnectionError("exchange response timed out", { cause: error });
     throw new Error("exchange returned invalid JSON", { cause: error });
   }
 }
@@ -127,9 +139,11 @@ export async function fetchLivePrices(
       source = { source: "CoinGecko", quote: "USD" };
     } catch (coinGeckoError) {
       signal?.throwIfAborted();
-      throw new Error(`${exchange}: ${errorMessage(binanceError)} · CoinGecko: ${errorMessage(coinGeckoError)}`, {
-        cause: coinGeckoError,
-      });
+      throw new AggregateError(
+        [binanceError, coinGeckoError],
+        `${exchange}: ${errorMessage(binanceError)} · CoinGecko: ${errorMessage(coinGeckoError)}`,
+        { cause: coinGeckoError }
+      );
     }
   }
   const prices = {} as Record<Asset, number>;
@@ -211,16 +225,16 @@ export async function fetchBoundaryPrices(
   boundary: number, signal?: AbortSignal, venue?: SettlementVenue
 ): Promise<BoundaryPrices> {
   if (!isPublishedBoundary(boundary)) throw new Error("Waiting for the previous UTC minute candle to close and publish.");
-  const errors: string[] = [];
+  const errors: Error[] = [];
   for (const source of venue ? [venue] : settlementVenues) {
     for (const host of candleHosts[source]) {
       try {
         return await boundaryFrom(source, host, boundary, signal);
       } catch (error) {
         signal?.throwIfAborted();
-        errors.push(`${source} (${new URL(host).hostname}): ${errorMessage(error)}`);
+        errors.push(new Error(`${source} (${new URL(host).hostname}): ${errorMessage(error)}`, { cause: error }));
       }
     }
   }
-  throw new Error(errors.join(" · "));
+  throw new AggregateError(errors, errors.map(error => error.message).join(" · "));
 }

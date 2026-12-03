@@ -165,6 +165,7 @@ test('a market never settles with a different exchange, quote, or observation me
 });
 
 test('rate limiting honors Retry-After and suppresses further calls to the host', async ({ mock }) => {
+  mock.timers.enable({ apis: ['Date'], now: Date.now() - 120_000 });
   const boundary = Date.UTC(2025, 10, 2);
   const requests = mock.method(globalThis, 'fetch', async () =>
     new Response('', { status: 429, headers: { 'Retry-After': '60' } }));
@@ -206,4 +207,45 @@ test('local adapter serves exact candles on the browser origin and coalesces dup
     await new Promise<void>(resolve => listener.close(() => resolve()));
     await server.close();
   }
+});
+
+test('Vercel and local Vite use the same candle validation and transport diagnostics', async ({ mock }) => {
+  const { GET } = await import('../api/demo-candles.ts');
+  const boundary = Date.UTC(2025, 10, 4);
+  const request = new Request(`https://example.test/api/demo-candles?at=${boundary}&venue=Binance%20spot`);
+  const upstream = mock.method(globalThis, 'fetch', async () => {
+    throw new TypeError('fetch failed', { cause: new Error('network unavailable') });
+  });
+  const response = await GET(request);
+  assert.equal(response.status, 502);
+  assert.equal(response.headers.get('Cache-Control'), 'no-store');
+  const data = await response.json();
+  assert.equal(data.browserFallback, true);
+  assert.match(data.error, /server could not connect/);
+  const invalid = await GET(new Request('https://example.test/api/demo-candles?at=42'));
+  assert.equal(invalid.status, 400);
+  assert.equal(upstream.mock.callCount(), 8);
+});
+
+test('browser transport retries a server connection failure only on the pinned venue', async ({ mock }) => {
+  const { fetchDemoBoundary } = await import('../src/demoPriceClient.ts');
+  const boundary = Date.UTC(2025, 10, 5);
+  const hosts: string[] = [];
+  let allowBrowser = true;
+  mock.method(globalThis, 'fetch', async (input: string) => {
+    if (input.startsWith('/api/')) {
+      assert.match(input, /venue=Binance%2EUS\+spot|venue=Binance\.US\+spot/);
+      return Response.json({ error: allowBrowser ? 'Node connection timed out' : 'HTTP 429', browserFallback: allowBrowser },
+        { status: 502 });
+    }
+    hosts.push(new URL(input).hostname);
+    return Response.json([[boundary - 60_000, '', '', '', '12.34', '1', boundary - 1, '1', 2]]);
+  });
+  const signal = new AbortController().signal;
+  const snapshot = await fetchDemoBoundary(boundary, signal, 'Binance.US spot');
+  assert.equal(snapshot.venue, 'Binance.US spot');
+  assert.deepEqual(hosts, Array(4).fill('api.binance.us'));
+  allowBrowser = false;
+  await assert.rejects(fetchDemoBoundary(boundary, signal, 'Binance.US spot'), /HTTP 429/);
+  assert.equal(hosts.length, 4);
 });

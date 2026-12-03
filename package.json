@@ -11,7 +11,8 @@
     "test:funded": "node --test tests/funded-markets.test.mjs",
     "preview": "vite preview",
     "test:funded-browser": "node --test tests/funded-browser.test.mjs",
-    "test:live-prices": "node tools/check-demo-prices.ts"
+    "test:live-prices": "node tools/check-demo-prices.ts",
+    "diagnose:prices": "node tools/diagnose-price-network.ts"
   },
   "dependencies": {
     "@solana/wallet-adapter-base": "^0.9.28",

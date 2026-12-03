@@ -17,7 +17,7 @@ await Promise.all(hosts.map(async host => {
   try {
     const response = await fetch(url, {
       headers: { Origin: 'http://127.0.0.1:5173' },
-      signal: AbortSignal.timeout(6_000),
+      signal: AbortSignal.timeout(12_000),
     });
     const cors = response.headers.get('Access-Control-Allow-Origin');
     const limit = response.headers.get('Retry-After') ?? response.headers.get('X-MBX-USED-WEIGHT-1M');
