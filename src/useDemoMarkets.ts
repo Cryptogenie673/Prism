@@ -11,14 +11,58 @@ function latestLedger(current: DemoLedger | null, next: DemoLedger) {
   return !current || next.revision > current.revision ? next : current;
 }
 
-export function useDemoMarkets(showLivePrices: boolean, timeframe: Timeframe) {
+function useVenueLive(enabled: boolean, venue: SettlementVenue, now: number) {
+  const [lastLive, setLive] = useState<LivePrices | null>(null);
+  const [liveError, setLiveError] = useState(false);
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+
+    async function poll() {
+      try {
+        const snapshot = await fetchDemoLive(controller.signal, venue);
+        if (!controller.signal.aborted) {
+          setLive(snapshot);
+          setLiveError(false);
+        }
+      } catch {
+        if (!controller.signal.aborted) setLiveError(true);
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(poll, 10_000);
+      }
+    }
+
+    void poll();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [enabled, venue]);
+
+  const live = enabled && !liveError && lastLive && livePricesFresh(lastLive, now) ? lastLive : null;
+  return { live, unavailable: !live && (liveError || lastLive !== null) };
+}
+
+export function useDemoMarkets(page: 'markets' | 'portfolio' | 'analysis', timeframe: Timeframe) {
   const [ledger, setLedger] = useState<DemoLedger | null>(null);
   const [now, setNow] = useState(Date.now);
   const [storageError, setStorageError] = useState('');
-  const [lastLive, setLive] = useState<LivePrices | null>(null);
-  const [liveError, setLiveError] = useState(false);
   const [feedErrors, setFeedErrors] = useState<Record<string, string>>({});
-  const currentVenue = ledger?.markets[marketFor(timeframe, now).id]?.open?.venue;
+  const currentVenue = ledger?.markets[marketFor(timeframe, now).id]?.open?.venue ?? 'Binance spot';
+  const portfolioVenues = new Set<SettlementVenue>();
+  if (page === 'portfolio' && ledger) {
+    for (const position of ledger.positions) {
+      const market = ledger.markets[position.marketId];
+      if (market.open && !market.resolution && now < market.endsAt) portfolioVenues.add(market.open.venue);
+    }
+  }
+  const global = useVenueLive(
+    (page === 'markets' && currentVenue === 'Binance spot') || portfolioVenues.has('Binance spot'), 'Binance spot', now,
+  );
+  const us = useVenueLive(
+    (page === 'markets' && currentVenue === 'Binance.US spot') || portfolioVenues.has('Binance.US spot'), 'Binance.US spot', now,
+  );
 
   useEffect(() => {
     const tick = () => setNow(Date.now());
@@ -111,32 +155,6 @@ export function useDemoMarkets(showLivePrices: boolean, timeframe: Timeframe) {
     };
   }, []);
 
-  useEffect(() => {
-    if (!showLivePrices) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-
-    async function poll() {
-      try {
-        const snapshot = await fetchDemoLive(controller.signal, currentVenue);
-        if (!controller.signal.aborted) {
-          setLive(snapshot);
-          setLiveError(false);
-        }
-      } catch {
-        if (!controller.signal.aborted) setLiveError(true);
-      } finally {
-        if (!controller.signal.aborted) timer = setTimeout(poll, 10_000);
-      }
-    }
-    void poll();
-
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [showLivePrices, currentVenue]);
-
   async function buy(id: string, tradeCount: number, budget: bigint, weights: number[], prediction: string) {
     const next = await demoTransaction(current => placeDemoTrade(
       current, id, tradeCount, budget, weights, prediction, Date.now()
@@ -149,6 +167,6 @@ export function useDemoMarkets(showLivePrices: boolean, timeframe: Timeframe) {
     }
   }
 
-  const live = !liveError && lastLive && livePricesFresh(lastLive, now) ? lastLive : null;
-  return { ledger, now, storageError, feedErrors, live, liveUnavailable: !live && (liveError || lastLive !== null), buy };
+  const { live, unavailable: liveUnavailable } = currentVenue === 'Binance spot' ? global : us;
+  return { ledger, now, storageError, feedErrors, live, liveUnavailable, globalLive: global.live, usLive: us.live, buy };
 }

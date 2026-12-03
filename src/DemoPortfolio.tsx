@@ -1,14 +1,32 @@
+import { useMemo } from 'react';
 import { ASSETS } from './assets.ts';
 import { countdown, positionResult, TIMEFRAMES, type DemoLedger } from './demoMarkets.ts';
 import { demoPayout, formatCredits } from './demoTrade.ts';
+import DemoTradingHelper from './DemoTradingHelper.tsx';
+import { estimateDemoWinner } from './demoTradingHelper.ts';
+import { probabilities } from './lmsr.ts';
+import type { LivePrices } from './priceFeeds.ts';
 
-export default function DemoPortfolio({ ledger, now, onMarkets }: {
+export default function DemoPortfolio({ ledger, now, globalLive, usLive, onMarkets }: {
   ledger: DemoLedger; now: number; onMarkets: () => void;
+  globalLive: LivePrices | null; usLive: LivePrices | null;
 }) {
-  const entries = ledger.positions.map(position => {
+  const entries = useMemo(() => ledger.positions.map(position => {
     const market = ledger.markets[position.marketId];
     return { position, market, result: positionResult(position, market) };
-  });
+  }), [ledger]);
+  const outlooks = useMemo(() => {
+    const byMarket = new Map<string, { marketOdds: number[]; modelOdds: number[] | null }>();
+    for (const { market, result } of entries) {
+      if (result.payout !== null || byMarket.has(market.id)) continue;
+      const live = market.open?.venue === 'Binance.US spot' ? usLive : globalLive;
+      byMarket.set(market.id, {
+        marketOdds: probabilities(market.q),
+        modelOdds: estimateDemoWinner(market.open, market.endsAt, live),
+      });
+    }
+    return byMarket;
+  }, [entries, globalLive, usLive]);
   let realizedGains = 0n;
   let realizedLosses = 0n;
   let wins = 0;
@@ -41,36 +59,35 @@ export default function DemoPortfolio({ ledger, now, onMarkets }: {
       <button onClick={onMarkets}>Explore markets</button>
     </div>}
 
-    {entries.map(({ position, market, result }) => (
-      <article className="position-card" key={position.id}>
-        <div className="section-heading">
-          <h3>{position.name}</h3>
-          <span className="market-status">{result.status}</span>
-        </div>
-        <p className="muted-note">
-          {TIMEFRAMES[market.timeframe].label} · {new Date(market.endsAt).toISOString().slice(0, 16).replace('T', ' ')} UTC
-          {result.status === 'Active' && (now < market.endsAt
-            ? ` · ${countdown(market.endsAt, now)} remaining` : ' · Awaiting settlement')}
-        </p>
-        {market.resolution?.kind === 'winner' && <p>Winner: {market.resolution.winner}</p>}
-        {market.resolution?.kind === 'void' && <p>
-          {market.resolution.reason === 'tie' ? 'Tie at the top' : 'Reliable settlement prices unavailable'}
-        </p>}
-        <div className="summary-row"><span>Shares</span><strong>{position.shares}</strong></div>
-        <div className="summary-row"><span>Amount spent</span><strong>{formatCredits(position.cost)} credits</strong></div>
-        {result.payout === null ? <>
-          <h3>Possible payouts</h3>
-          {ASSETS.map((asset, i) => <div className="summary-row" key={asset}>
-            <span>{asset}</span><strong>{formatCredits(demoPayout(position.weights, position.shares, i))} credits</strong>
-          </div>)}
-        </> : <>
-          <div className="summary-row">
-            <span>{result.status === 'Refunded' ? 'Refund credited' : 'Payout credited'}</span>
-            <strong>{formatCredits(result.payout)} credits</strong>
+    {entries.map(({ position, market, result }) => {
+      const outlook = outlooks.get(market.id);
+      const expired = now >= market.endsAt;
+      return <article className="position-card" key={position.id}>
+          <div className="section-heading">
+            <h3>{position.name}</h3>
+            <span className="market-status">{result.status}</span>
           </div>
-          <div className="summary-row"><span>Net P&amp;L</span><strong>{formatCredits(result.net)} credits</strong></div>
-        </>}
-      </article>
-    ))}
+          <p className="muted-note">
+            {TIMEFRAMES[market.timeframe].label} · {new Date(market.endsAt).toISOString().slice(0, 16).replace('T', ' ')} UTC
+            {result.status === 'Active' && (now < market.endsAt
+              ? ` · ${countdown(market.endsAt, now)} remaining` : ' · Awaiting settlement')}
+          </p>
+          {market.resolution?.kind === 'winner' && <p>Winner: {market.resolution.winner}</p>}
+          {market.resolution?.kind === 'void' && <p>
+            {market.resolution.reason === 'tie' ? 'Tie at the top' : 'Reliable settlement prices unavailable'}
+          </p>}
+          <div className="summary-row"><span>Shares</span><strong>{position.shares}</strong></div>
+          <div className="summary-row"><span>Amount spent</span><strong>{formatCredits(position.cost)} credits</strong></div>
+          {result.payout === null ? outlook && <DemoTradingHelper charge={position.cost}
+            payouts={ASSETS.map((_, i) => demoPayout(position.weights, position.shares, i))}
+            marketOdds={outlook.marketOdds} modelOdds={expired ? null : outlook.modelOdds} expired={expired} /> : <>
+            <div className="summary-row">
+              <span>{result.status === 'Refunded' ? 'Refund credited' : 'Payout credited'}</span>
+              <strong>{formatCredits(result.payout)} credits</strong>
+            </div>
+            <div className="summary-row"><span>Net P&amp;L</span><strong>{formatCredits(result.net)} credits</strong></div>
+          </>}
+      </article>;
+    })}
   </section>;
 }

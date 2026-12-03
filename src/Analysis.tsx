@@ -7,7 +7,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ASSETS, ASSET_DETAILS, type Asset } from "./assets";
-import type { Market } from "./tradingHelper";
+import type { HelperOutput, Market } from "./tradingHelper";
 import { DEFAULT_CORR, DEFAULT_VOL, runHelper } from "./tradingHelper";
 import { fetchLivePrices, type LivePrices } from "./priceFeeds";
 import { runFuzzy } from "./fuzzy";
@@ -22,6 +22,11 @@ const scenarioStake = (value: number) =>
   Number.isFinite(value) ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, value)) : 0;
 const credits = (amount: number) => `${amount.toFixed(2)} credits`;
 const tone = (n: number) => (n > 0.005 ? "up" : n < -0.005 ? "down" : "flat");
+
+function modelVerdict({ verdict, edge }: HelperOutput) {
+  if (verdict === "fair") return "Price close to model estimate";
+  return `Model estimate is ${(Math.abs(edge) * 100).toFixed(1)} percentage points ${edge > 0 ? "higher" : "lower"}`;
+}
 
 function monthEndTs(): number {
   const now = new Date();
@@ -116,8 +121,8 @@ export default function Analysis({ q }: { q: number[] }) {
         <div className="market-category">Decision support · read-only</div>
         <h1>Trading Helper</h1>
         <p>
-          Live prices meet fair-value math. This layer never trades — it shows what the
-          market implies versus what the models estimate, and how you could hedge.
+          Compare LMSR prices with model estimates and explore hypothetical hedges.
+          Estimates depend on assumptions about price movements and can differ from actual outcomes.
         </p>
         <span role="status" className={`market-status feed-badge ${latest ? "feed-live" : ""}`}>
           {latest ? `Live · ${latest.source} · ${latest.quote}` : feedError ? "Live prices unavailable" : "Loading prices…"}
@@ -229,10 +234,7 @@ export default function Analysis({ q }: { q: number[] }) {
             {level ? (
               <>
                 <div className={`verdict verdict-${level.verdict}`}>
-                  {level.verdict === "fair" ? "Fairly priced"
-                    : level.verdict === "underpriced"
-                      ? `Cheap — worth ~${pct(level.edge, 1)} more than you pay`
-                      : `Expensive — you pay ~${pct(-level.edge, 1)} more than it's worth`}
+                  {modelVerdict(level)}
                 </div>
                 <Row k="Scenario YES price" v={pct(level.marketYes, 1)} />
                 <Row k="Our estimate" v={pct(level.fairYes, 1)} />
@@ -267,10 +269,7 @@ export default function Analysis({ q }: { q: number[] }) {
             {h2h ? (
               <>
                 <div className={`verdict verdict-${h2h.verdict}`}>
-                  {h2h.verdict === "fair" ? "Fairly priced"
-                    : h2h.verdict === "underpriced"
-                      ? `Cheap — worth ~${pct(h2h.edge, 1)} more`
-                      : `Expensive — you pay ~${pct(-h2h.edge, 1)} more`}
+                  {modelVerdict(h2h)}
                 </div>
                 <Row k="SOL/ETH now" v={h2h.refNow.toFixed(4)} />
                 <Row k="Needs to end above" v={h2h.refStrike.toFixed(4)} />

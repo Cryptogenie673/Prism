@@ -6,6 +6,8 @@ import {
 } from '../src/demoMarkets.ts';
 import { ASSETS, type Asset } from '../src/assets.ts';
 import { fetchBoundaryPrices, livePricesFresh, type LivePrices } from '../src/priceFeeds.ts';
+import { demoTradeRisk, estimateDemoWinner } from '../src/demoTradingHelper.ts';
+import { demoPayout, quoteDemoBudget } from '../src/demoTrade.ts';
 
 const now = Date.UTC(2026, 10, 1, 12, 4);
 const window = marketFor('5m', now);
@@ -15,6 +17,45 @@ function snapshot(boundary: number, values: bigint[]): BoundaryPrices {
 }
 const opening = snapshot(window.startsAt, [100n, 1000n, 200n, 100n]);
 const closing = snapshot(window.endsAt, [90n, 800n, 150n, 50n]);
+
+test('ticket and Portfolio risk use exact weighted payouts after rounding and share limits', () => {
+  const weights = [0.05, 1, 0.6, 0];
+  const quote = quoteDemoBudget([0, 0, 0, 0], weights, 1_000n)!;
+  const odds = [0.125, 0.25, 0.125, 0.5];
+  const risk = demoTradeRisk(quote.charge, quote.payouts, odds);
+  const savedPayouts = ASSETS.map((_, index) => demoPayout(weights, quote.shares, index));
+  assert.deepEqual(demoTradeRisk(quote.charge, savedPayouts, odds), risk);
+  assert.deepEqual(risk.net, savedPayouts.map(payout => payout - quote.charge));
+  assert.equal(risk.maxLoss, quote.charge);
+  assert.ok(risk.net[0] < 0n && risk.net[1] > 0n);
+  assert.equal(risk.maxProfit, risk.net[1]);
+  assert.equal(risk.fairValue, savedPayouts.reduce((total, payout, i) => total + Number(payout) * odds[i], 0));
+  assert.equal(risk.expectedValue, risk.fairValue! - Number(quote.charge));
+  assert.equal(demoTradeRisk(quote.charge, quote.payouts, null).expectedValue, null);
+
+  const equal = quoteDemoBudget([0, 0, 0, 0], [1, 1, 1, 1], 200_000n)!;
+  assert.ok(equal.remainder > 0n);
+  assert.deepEqual(demoTradeRisk(equal.charge, equal.payouts, [0.1234, 0.12, 0.7324, 0.0242]),
+    { net: [0n, 0n, 0n, 0n], fairValue: Number(equal.charge), expectedValue: 0, maxLoss: 0n, maxProfit: 0n });
+});
+
+test('timed-market estimates reject mismatched feeds, pre-open observations and prices at expiry', () => {
+  const live: LivePrices = {
+    source: 'Binance', quote: 'USDT',
+    prices: { SOL: 0.000001, BTC: 0.000010, ETH: 0.000002, BNB: 0.000001 },
+    observedAt: { SOL: now, BTC: now, ETH: now, BNB: now },
+  };
+  const odds = estimateDemoWinner(opening, window.endsAt, live);
+  assert.ok(odds && odds.every(probability => probability > 0 && probability < 1));
+  assert.ok(Math.abs(odds.reduce((sum, probability) => sum + probability, 0) - 1) < 1e-12);
+  assert.deepEqual(estimateDemoWinner(opening, window.endsAt, live), odds);
+  assert.equal(estimateDemoWinner(opening, window.endsAt, { ...live, source: 'Binance.US' }), null);
+  assert.equal(estimateDemoWinner(opening, window.endsAt, { ...live, source: 'CoinGecko', quote: 'USD' }), null);
+  assert.equal(estimateDemoWinner(opening, window.endsAt, {
+    ...live, observedAt: { ...live.observedAt, BTC: opening.boundary - 1 }
+  }), null);
+  assert.equal(estimateDemoWinner(opening, now, live), null);
+});
 
 test('all four timeframes align to UTC and roll to independent books at their exact expiry', () => {
   let ledger = ensureMarkets(emptyDemoLedger(), now);

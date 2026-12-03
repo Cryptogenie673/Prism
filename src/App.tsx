@@ -4,7 +4,8 @@ import { formatCredits, parseCredits, quoteDemoBudget } from './demoTrade';
 import { countdown, isTradable, marketFor, timeframeIds, TIMEFRAMES, type Timeframe } from './demoMarkets';
 import { useDemoMarkets } from './useDemoMarkets';
 import DemoPortfolio from './DemoPortfolio';
-import { maximumLoss } from './tradeAmounts';
+import DemoTradingHelper from './DemoTradingHelper';
+import { estimateDemoWinner } from './demoTradingHelper';
 import WalletConnect from './WalletConnect';
 import { ASSETS, ASSET_DETAILS } from './assets';
 import './App.css';
@@ -26,7 +27,7 @@ function App() {
   const [placing, setPlacing] = useState(false);
   const inFlight = useRef(false);
 
-  const { ledger, now, storageError, feedErrors, live, liveUnavailable, buy } = useDemoMarkets(page === 'markets', timeframe);
+  const { ledger, now, storageError, feedErrors, live, liveUnavailable, globalLive, usLive, buy } = useDemoMarkets(page, timeframe);
   const next = marketFor(timeframe, now);
   const market = ledger?.markets[next.id] ?? next;
   const { q, history } = market;
@@ -50,6 +51,9 @@ function App() {
     }
   }
   const trade = useMemo(() => quoteDemoBudget(q, weights, budget), [q, weights, budget]);
+  const canEstimate = page === 'markets' && tradingOpen && Boolean(trade);
+  const modelOdds = useMemo(() => canEstimate ? estimateDemoWinner(market.open, market.endsAt, live) : null,
+    [canEstimate, market.open, market.endsAt, live]);
   const insufficient = trade !== null && ledger !== null && trade.charge > ledger.balance;
 
   const prediction = weights
@@ -413,7 +417,7 @@ function App() {
                   <small>
                     {mode === 'standard'
                       ? 'Combined LMSR implied price'
-                      : 'Model-implied payout per share'}
+                      : 'LMSR implied value per share'}
                   </small>
 
                 </div>
@@ -443,22 +447,8 @@ function App() {
                       <span>Unspent (share precision or limit)</span>
                       <strong>{formatCredits(trade.remainder)} credits</strong>
                     </div>}
-                    <div className="summary-row">
-                      <span>Maximum possible loss</span>
-                      <strong>{formatCredits(maximumLoss(trade.charge, trade.payouts))} credits</strong>
-                    </div>
-                    <table className="demo-quote-table">
-                      <caption>If this trade executes</caption>
-                      <thead><tr><th>Winner</th><th>Implied odds</th><th>Payout</th><th>Net P&amp;L</th></tr></thead>
-                      <tbody>{outcomes.map((outcome, i) => (
-                        <tr key={outcome}>
-                          <th scope="row">{outcome}</th>
-                          <td>{(trade.probabilities[i] * 100).toFixed(2)}%</td>
-                          <td>{formatCredits(trade.payouts[i])}</td>
-                          <td>{formatCredits(trade.payouts[i] - trade.charge)}</td>
-                        </tr>
-                      ))}</tbody>
-                    </table>
+                    <DemoTradingHelper charge={trade.charge} payouts={trade.payouts} marketOdds={prices}
+                      modelOdds={modelOdds} quotedOdds={trade.probabilities} />
                   </div>
                 )}
                 {insufficient && <p role="alert">Insufficient demo credits for this quote.</p>}
@@ -478,7 +468,8 @@ function App() {
         )}
 
         {page === 'portfolio' && (ledger
-          ? <DemoPortfolio ledger={ledger} now={now} onMarkets={() => setPage('markets')} />
+          ? <DemoPortfolio ledger={ledger} now={now} globalLive={globalLive} usLive={usLive}
+              onMarkets={() => setPage('markets')} />
           : <p role="status">{storageError || 'Loading your portfolio…'}</p>)}
 
         {page === 'analysis' && (

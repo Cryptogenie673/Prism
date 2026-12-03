@@ -885,6 +885,33 @@ html body {
 .demo-quote-table :is(th, td) { padding: .35rem .15rem; border-bottom: 1px solid var(--border); }
 .demo-quote-table :is(th, td):first-child { text-align: left; }
 
+.helper-details {
+  margin-top: .8rem;
+  padding: .6rem .75rem;
+  border: 1px solid var(--border);
+  border-radius: .6rem;
+  font-size: .85rem;
+}
+
+.helper-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  line-height: 1.65;
+}
+
+.helper-details summary span {
+  margin-left: .35rem;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.helper-details p {
+  color: var(--muted);
+  font-size: .8rem;
+  line-height: 1.5;
+  margin: .65rem 0 0;
+}
+
 .market-timeframes, .market-clock {
   display: flex;
   align-items: center;

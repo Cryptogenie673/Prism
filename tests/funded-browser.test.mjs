@@ -258,10 +258,17 @@ test('unconfigured deployment keeps the existing demo available and funded actio
   } finally { await page.close(); }
 });
 
-test('demo amount edits, custom weights and exact charges update the trade ticket', async () => {
+test('demo quote and Portfolio helper use exact charges and live model estimates', async () => {
   const page = await browser.newPage();
+  const time = Date.UTC(2026, 11, 3, 12, 2);
   try {
+    await page.clock.install({ time });
     await mockBoundaryCandles(page);
+    await page.route('**/api/demo-current-prices?*', route => route.fulfill({ json: {
+      source: 'Binance', quote: 'USDT',
+      prices: { SOL: 100, BTC: 100, ETH: 100, BNB: 100 },
+      observedAt: { SOL: time, BTC: time, ETH: time, BNB: time },
+    } }));
     await page.goto(disabledSite);
     const amount = page.getByLabel('Spend (credits)');
     const buy = page.getByRole('button', { name: 'Buy prediction' });
@@ -278,11 +285,19 @@ test('demo amount edits, custom weights and exact charges update the trade ticke
     const actualCharge = page.locator('.total-cost').getByText('0.01 credits', { exact: true });
     await actualCharge.waitFor();
     await amount.fill('10');
-    const eth = page.locator('.demo-quote-table').getByRole('row')
+    const eth = page.getByRole('table', { name: /If this trade executes/ }).getByRole('row')
       .filter({ has: page.getByRole('rowheader', { name: 'ETH', exact: true }) });
+    const helper = page.locator('.trade-panel .helper-details');
+    await helper.getByText(/Expected net/).waitFor();
+    await helper.locator('summary').click();
+    const value = helper.locator('.summary-row').filter({ hasText: 'Model fair value' }).locator('strong');
+    const priorValue = await value.innerText();
     const previousQuote = await eth.innerText();
     await page.getByRole('slider', { name: 'ETH confidence' }).fill('80');
     assert.notEqual(await eth.innerText(), previousQuote);
+    assert.notEqual(await value.innerText(), priorValue);
+    const savedFairValue = await value.innerText();
+    const savedEthPayout = await eth.locator('td').nth(1).innerText();
     await page.locator('.total-cost').getByText('10.00 credits', { exact: true }).waitFor();
     await page.getByText('Maximum possible loss', { exact: true }).waitFor();
     await buy.click();
@@ -296,7 +311,16 @@ test('demo amount edits, custom weights and exact charges update the trade ticke
     await page.getByText('Insufficient demo credits for this quote.', { exact: true }).waitFor();
     assert.equal(await buy.isEnabled(), false);
     await page.getByRole('button', { name: 'Portfolio', exact: true }).click();
-    await page.locator('.position-card').getByText('10.00 credits', { exact: true }).waitFor();
+    const position = page.locator('.position-card');
+    await position.locator('.summary-row').filter({ hasText: 'Amount spent' })
+      .getByText('10.00 credits', { exact: true }).waitFor();
+    await position.getByText(/Expected net/).waitFor();
+    await position.locator('summary').click();
+    const positionEth = position.getByRole('table', { name: /settles with a winner/ })
+      .getByRole('row', { name: /^ETH / });
+    assert.equal(await positionEth.locator('td').first().innerText(), savedEthPayout);
+    assert.equal(await position.locator('.summary-row').filter({ hasText: 'Model fair value' })
+      .locator('strong').innerText(), savedFairValue);
   } finally { await page.close(); }
 });
 
