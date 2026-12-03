@@ -162,8 +162,11 @@ pub fn buy_cost(before: &[u64; 4], after: &[u64; 4], outcomes: usize) -> Result<
             .ok_or(FundedError::ArithmeticOverflow)?,
     )?;
     let lower = charge(after.lo.saturating_sub(before.hi))?;
+    let width = upper
+        .checked_sub(lower)
+        .ok_or(FundedError::PricingPrecision)?;
     require!(
-        upper - lower <= MAX_ROUNDING_LAMPORTS,
+        width <= MAX_ROUNDING_LAMPORTS,
         FundedError::PricingPrecision
     );
     Ok(upper)
