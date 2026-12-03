@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useWallet, type WalletContextState } from '@solana/wallet-adapter-react';
 import { WalletMultiButton } from '@solana/wallet-adapter-react-ui';
 import { PublicKey } from '@solana/web3.js';
+import { maximumLoss } from '../tradeAmounts.ts';
 import {
   FundedClient, marketSpace, transactionError, vaultSpace,
   type BuyQuote, type Market, type Pending, type Position, type Prepared, type Selection
 } from './client.ts';
 import {
   entitlement, formatSol, marketActions, MAX_TRADING_SLOTS, MAX_U64, minimumSeed, parseSol, parseUnsigned,
-  payout, priceImpact, quoteCap, RESOLUTION_WINDOW, selectionWeights, type LocalConfig
+  payout, fundedProbabilities, RESOLUTION_WINDOW, selectionWeights, type LocalConfig
 } from './model.ts';
 
 type Snapshot = Awaited<ReturnType<FundedClient['snapshot']>>;
@@ -174,7 +175,7 @@ function FundedSession({ client, wallet }: { client: FundedClient; wallet: Walle
         </select>
       </label>
       <MarketPanel key={market.address.toBase58()} market={market} slot={snapshot.slot} client={client}
-        wallet={publicKey} run={run} disabled={disabled} />
+        wallet={publicKey} balance={snapshot.balance} run={run} disabled={disabled} />
     </>)}
     {snapshot && page === 'portfolio' && <Portfolio markets={snapshot.markets} positions={snapshot.positions} client={client} run={run} disabled={disabled} />}
   </main>;
@@ -227,8 +228,9 @@ function CreateMarket({ client, run, disabled }: { client: FundedClient; run: Ru
   </form>;
 }
 
-function MarketPanel({ client, market, slot, wallet, run, disabled }: {
-  client: FundedClient; market: Market; slot: bigint; wallet: PublicKey | null; run: Run; disabled: boolean
+function MarketPanel({ client, market, slot, wallet, balance, run, disabled }: {
+  client: FundedClient; market: Market; slot: bigint; wallet: PublicKey | null; balance: bigint | null;
+  run: Run; disabled: boolean
 }) {
   const actions = marketActions(market, slot, wallet?.toBase58());
   const [winner, setWinner] = useState('0');
@@ -252,7 +254,7 @@ function MarketPanel({ client, market, slot, wallet, run, disabled }: {
     </dl>
     <p>Sponsor <code>{market.sponsor}</code></p>
     {market.winner !== null && <><p>Winner: {market.outcomes[market.winner]}</p><p>Evidence hash <code>{market.evidence}</code></p></>}
-    {actions.buy && <Purchase client={client} market={market} slot={slot} wallet={wallet} run={run} disabled={disabled} />}
+    {actions.buy && <Purchase client={client} market={market} slot={slot} wallet={wallet} balance={balance} run={run} disabled={disabled} />}
     {actions.resolve && <form className="funded-form funded-section" onSubmit={event => {
       event.preventDefault();
       void run(async signer => {
@@ -292,88 +294,115 @@ function MarketPanel({ client, market, slot, wallet, run, disabled }: {
   </section>;
 }
 
-interface Preview { quote: BuyQuote; selection: Selection; cap: bigint; fee: bigint; rent: bigint; key: string }
+interface Preview { quote: BuyQuote; selection: Selection; budget: bigint; fee: bigint; rent: bigint }
+type QuoteResult = { request: string; preview: Preview } | { request: string; error: string };
 
-function Purchase({ client, market, slot, wallet, run, disabled }: {
-  client: FundedClient; market: Market; slot: bigint; wallet: PublicKey | null; run: Run; disabled: boolean
+function Purchase({ client, market, slot, wallet, balance, run, disabled }: {
+  client: FundedClient; market: Market; slot: bigint; wallet: PublicKey | null; balance: bigint | null;
+  run: Run; disabled: boolean
 }) {
   const [mode, setMode] = useState('standard');
-  const [standard, setStandard] = useState(0);
+  const [standard, setStandard] = useState(() => [market.outcomes[0]]);
   const [weights, setWeights] = useState(['100', '0', '0', '0']);
-  const [quantity, setQuantity] = useState('1');
-  const [tolerance, setTolerance] = useState('0');
-  const [preview, setPreview] = useState<Preview | null>(null);
-  const [quoting, setQuoting] = useState(false);
-  const [error, setError] = useState('');
-  const key = JSON.stringify([mode, standard, weights, quantity, tolerance]);
-  const stale = !preview || preview.key !== key || preview.quote.sequence !== market.sequence || slot > preview.quote.expires;
+  const [amount, setAmount] = useState('0.01');
+  const [result, setResult] = useState<QuoteResult | null>(null);
+  const [revision, refreshQuote] = useState(0);
+  const request = JSON.stringify([mode, standard, weights, amount, revision]);
+  const current = result?.request === request ? result : null;
+  const preview = current && 'preview' in current ? current.preview : null;
+  const error = current && 'error' in current ? current.error : '';
+  const stale = preview !== null && (preview.quote.sequence !== market.sequence || slot > preview.quote.expires);
+  const necessary = preview ? preview.quote.cost + preview.fee + preview.rent : 0n;
+  const insufficient = preview !== null && (balance === null || balance < necessary);
+  const quoting = Boolean(wallet && amount.trim() && !current);
 
-  async function fetchQuote(event: FormEvent) {
-    event.preventDefault();
-    if (!wallet || disabled || quoting) return;
-    setQuoting(true);
-    setPreview(null);
-    setError('');
+  const loadQuote = useEffectEvent(async (requestId: string, signal: AbortSignal) => {
+    if (!wallet || !amount.trim()) return;
     try {
-      const shares = parseUnsigned(quantity, 1000n, 'Quantity');
-      if (shares === 0n) throw new Error('Buy at least one share.');
-      const bps = parseUnsigned(tolerance, 1000n, 'Slippage tolerance');
-      const selection = { weights: mode === 'standard'
-        ? Array.from({ length: 4 }, (_, i) => i === standard ? 10_000 : 0)
-        : selectionWeights(weights, market.outcomes.length), quantity: shares };
-      const quote = await client.quote(market, wallet, selection);
-      const cap = quoteCap(quote.cost, bps);
-      const { ixs, rent } = await client.buy(market, wallet, selection, quote, cap);
-      const { fee } = await client.prepare(wallet, ixs, cap + rent);
-      setPreview({ quote, cap, fee, rent, selection, key });
-    } catch (problem) { setError(transactionError(problem)); }
-    finally { setQuoting(false); }
-  }
+      const budget = parseSol(amount);
+      if (budget === 0n) throw new Error('Enter an amount greater than zero.');
+      const percentages = mode === 'standard'
+        ? market.outcomes.map(outcome => standard.includes(outcome) ? '100' : '0')
+        : weights;
+      const selected = selectionWeights(percentages, market.outcomes.length);
+      const { quote, selection } = await client.quoteBudget(market, wallet, selected, budget, signal);
+      signal.throwIfAborted();
+      const { ixs, rent } = await client.buy(market, wallet, selection, quote, quote.cost);
+      const { fee } = await client.prepare(wallet, ixs, quote.cost + rent);
+      if (!signal.aborted) setResult({ request: requestId, preview: { quote, selection, budget, fee, rent } });
+    } catch (problem) {
+      if (!signal.aborted) setResult({ request: requestId, error: transactionError(problem) });
+    }
+  });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => void loadQuote(request, controller.signal), 250);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [request, wallet]);
 
   function purchase() {
-    if (!preview || stale) return;
+    if (!preview || stale || insufficient) return;
     void run(async signer => {
       const currentSlot = BigInt(await client.connection.getSlot());
       if (currentSlot > preview.quote.expires) throw new Error('Your quote expired. Get a new quote before buying.');
-      const { ixs, rent } = await client.buy(market, signer, preview.selection, preview.quote, preview.cap);
-      return client.prepare(signer, ixs, preview.cap + rent);
+      const cap = preview.quote.cost;
+      const { ixs, rent } = await client.buy(market, signer, preview.selection, preview.quote, cap);
+      return client.prepare(signer, ixs, cap + rent);
     });
   }
 
-  return <form className="funded-form funded-section" onSubmit={event => void fetchQuote(event)}>
+  const payouts = preview ? market.outcomes.map((_, i) =>
+    payout(BigInt(preview.selection.weights[i]) * preview.selection.quantity)) : [];
+  const odds = preview ? fundedProbabilities(
+    market.exposures, preview.selection.weights, preview.selection.quantity, market.outcomes.length
+  ) : null;
+
+  return <form className="funded-form funded-section" onSubmit={event => {
+    event.preventDefault();
+    refreshQuote(current => current + 1);
+  }}>
     <h3>Buy a prediction</h3>
     <Field label="Prediction type"><select value={mode} onChange={event => setMode(event.target.value)}>
-      <option value="standard">Standard</option><option value="weighted">Weighted</option>
+      <option value="standard">Standard</option><option value="weighted">Custom weighted</option>
     </select></Field>
-    {mode === 'standard' ? <Field label="Outcome"><select value={standard} onChange={event => setStandard(Number(event.target.value))}>
-      {market.outcomes.map((name, i) => <option key={name} value={i}>{name}</option>)}
-    </select></Field> : <div className="funded-input-grid">{market.outcomes.map((name, i) =>
+    {mode === 'standard' ? <fieldset className="funded-outcomes">
+      <legend>Outcomes</legend>
+      {market.outcomes.map(name => <label key={name}>
+        <input type="checkbox" checked={standard.includes(name)} onChange={event => {
+          const checked = event.target.checked;
+          setStandard(current => checked ? [...current, name] : current.filter(outcome => outcome !== name));
+        }} /> {name}
+      </label>)}
+    </fieldset> : <div className="funded-input-grid">{market.outcomes.map((name, i) =>
       <Field key={name} label={name + ' weight (%)'}><input inputMode="decimal" value={weights[i]} onChange={event =>
         setWeights(current => current.map((value, j) => j === i ? event.target.value : value))} required /></Field>)}</div>}
-    <div className="funded-input-grid">
-      <Field label="Quantity"><input inputMode="numeric" value={quantity} onChange={event => setQuantity(event.target.value)} required /></Field>
-      <Field label="Slippage tolerance (basis points)"><input inputMode="numeric" value={tolerance} onChange={event => setTolerance(event.target.value)} required /></Field>
-    </div>
-    <p>The purchase is tied to this market sequence. A trade from another wallet requires a fresh quote even within your price cap.</p>
-    <button disabled={disabled || quoting}>{quoting ? 'Getting quote…' : 'Get on-chain quote'}</button>
+    <Field label="Spend (SOL)"><input inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} required /></Field>
+    <p>The program buys whole shares. Network fees and account rent are separate from the spending amount.</p>
+    <button disabled={disabled || quoting || !amount.trim()}>Refresh on-chain quote</button>
+    {quoting && <p role="status">Getting on-chain quote…</p>}
     {error && <p role="alert" className="funded-error">{error}</p>}
-    {preview && stale && <p role="status">Quote is stale or expired. Get a fresh quote.</p>}
-    {preview && !stale && <>
+    {stale && <p role="status">Quote is stale or expired. Refresh before buying.</p>}
+    {preview && odds && !stale && <>
       <dl className="funded-stats">
-        <div><dt>Estimated cost</dt><dd>{formatSol(preview.quote.cost)}</dd></div>
-        <div><dt>Maximum trade cost before fees and rent</dt><dd>{formatSol(preview.cap)}</dd></div>
+        <div><dt>Actual charge</dt><dd>{formatSol(preview.quote.cost)}</dd></div>
+        <div><dt>Whole shares</dt><dd>{preview.selection.quantity.toString()}</dd></div>
+        {preview.budget > preview.quote.cost && <div><dt>Unspent (share precision or limit)</dt>
+          <dd>{formatSol(preview.budget - preview.quote.cost)}</dd></div>}
+        <div><dt>Maximum possible trade loss</dt><dd>{formatSol(maximumLoss(preview.quote.cost, payouts))}</dd></div>
         <div><dt>Estimated network fee</dt><dd>{formatSol(preview.fee)}</dd></div>
         <div><dt>Position rent</dt><dd>{formatSol(preview.rent)}</dd></div>
-        <div><dt>Estimated total wallet debit</dt><dd>{formatSol(preview.quote.cost + preview.fee + preview.rent)}</dd></div>
+        <div><dt>Estimated total wallet debit</dt><dd>{formatSol(necessary)}</dd></div>
         <div><dt>Quote expires at slot</dt><dd>{preview.quote.expires.toString()}</dd></div>
       </dl>
-      <table className="funded-table"><caption>Estimated price impact and potential payout</caption>
-        <thead><tr><th>Winner</th><th>LMSR price impact (pp)</th><th>Gross payout if this outcome wins</th></tr></thead>
-        <tbody>{priceImpact(market.exposures, preview.selection.weights, preview.selection.quantity, market.outcomes.length)
-          .map((impact, i) => <tr key={market.outcomes[i]}><td>{market.outcomes[i]}</td><td>{impact.toFixed(2)}</td>
-            <td>{formatSol(payout(BigInt(preview.selection.weights[i]) * preview.selection.quantity))}</td></tr>)}</tbody>
+      <table className="funded-table"><caption>Estimated impact and outcomes if this trade executes</caption>
+        <thead><tr><th>Winner</th><th>Implied odds (before → after)</th><th>Gross payout</th><th>Trade net P&amp;L</th></tr></thead>
+        <tbody>{market.outcomes.map((outcome, i) => <tr key={outcome}><th scope="row">{outcome}</th>
+          <td>{(odds.before[i] * 100).toFixed(2)}% → {(odds.after[i] * 100).toFixed(2)}%</td>
+          <td>{formatSol(payouts[i])}</td><td>{formatSol(payouts[i] - preview.quote.cost)}</td></tr>)}</tbody>
       </table>
-      <button type="button" disabled={disabled} onClick={purchase}>Buy with local SOL</button>
+      {insufficient && <p role="alert" className="funded-error">Insufficient local SOL for the charge, fee, and position rent.</p>}
+      <button type="button" disabled={disabled || insufficient} onClick={purchase}>Buy with local SOL</button>
     </>}
   </form>;
 }

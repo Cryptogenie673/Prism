@@ -11,7 +11,49 @@ npm run lint
 npm test
 ```
 
-Run `npm run dev` to try the virtual-credit market. The wallet balance uses Solana Devnet.
+### Run the integrated demo locally
+
+Use Node.js 24, then run the following from the repository root.
+
+```bash
+npm ci
+npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
+Open http://127.0.0.1:5173 in Demo mode. No wallet is needed to trade credits. Select one or more Standard outcomes, or set Custom confidence weights, then enter a spending amount such as `10`. The ticket shows the actual charge, any unspent budget, and conditional payouts and net results. Demo charges use cents and shares use four decimal places. Winning payouts are rounded down to cents. The optional wallet balance display uses Solana Devnet.
+
+### Timed demo markets
+
+Choose **5 minutes**, **15 minutes**, **1 hour**, or **24 hours**. Windows repeat on UTC boundaries. Each window has its own LMSR book. Trade once to see the book change, then switch timeframes to check that the others are independent. Leave the page open across an expiry, or reopen it later, and check Portfolio for the resulting payout, loss, or refund. The public demo settles automatically.
+
+For unopened markets the app first tries Binance global spot. It uses the traded close of the minute immediately before each UTC boundary. If either global host cannot provide the complete opening snapshot, Binance.US spot is a separate USDT fallback. On that venue the app uses the latest traded minute close in the three fully elapsed minutes before each boundary. The market keeps its chosen venue and observation rule for settlement. Every asset must have valid evidence at both boundaries. The app compares close/open ratios before rounding. Top ties void immediately when the candles are available. The browser retries unavailable data for up to two minutes after close while open. On reopening later it tries the exact historical observations before voiding. Refunds credit the recorded charge once.
+
+The current price display prefers timestamped trades from the selected market's venue and can fall back to indicative CoinGecko USD. When the current and opening data differ by venue or quote currency, the app leaves the return blank and explains why. During outages, open **Why is trading paused?** to see exchange and HTTP details.
+
+`npm run dev` and the Vercel Node functions under `api/` share the same read-only price handler, cache and evidence rules. The browser tries the same-origin endpoint first. If the API route is missing or the server cannot connect to any eligible upstream, the browser can retry directly using the same pinned venue for an open market. An upstream rate limit, regional response, or invalid candle still returns an error. The function code is ready for a separately approved Preview test. Verify upstream access and a complete live settlement from the intended Vercel runtime before a production release.
+
+Credits, books, and market history persist in IndexedDB for the same browser profile and origin. Tabs share the saved ledger, and the browser serializes purchases and settlements. UTC market IDs and the evidence rule are the same for every browser. Separate browsers have their own liquidity, and a browser's access to the feeds can affect whether its expired market settles or refunds. Clearing site data clears the demo ledger.
+
+A future shared demo would use a small server-side collector to archive each immutable candle set by market ID, a transactional ledger with wallet or session identity, and an idempotent settlement worker that atomically finalizes a market and applies entitlements. Browser clients would read the same book and evidence from the service. This phase adds no backend.
+
+### Diagnose live price connectivity
+
+On Windows with Node.js 24, run `npm.cmd run diagnose:prices` from the checkout. It compares system DNS, A and AAAA queries, ordinary Node fetch, IPv4-first Node, environment-proxy Node, and curl IPv4 and IPv6. It reports proxy setting presence without printing URLs or credentials. If curl uses a proxy, the family flags describe the proxy connection leg. A completed HTTP response, including 403 or 451, distinguishes reachable transport from a DNS, connection, or TLS failure.
+
+Chrome can use Windows or managed proxy/PAC settings, while Node's environment-proxy mode reads the proxy variables supplied at startup. If your network administrator already configured an approved `HTTPS_PROXY`, set `$env:NODE_USE_ENV_PROXY = '1'` in the PowerShell session before starting Vite or running the live check. For a certificate trust error on an approved inspecting proxy, Node 24.6 or later can use the Windows trust store with `NODE_USE_SYSTEM_CA=1`. Keep TLS verification enabled.
+
+Run `npm.cmd run test:live-prices` on a permitted network. It reports upstream HTTP and CORS diagnostics, fetches current quotes and both boundaries for the latest completed five-minute market, then runs settlement and duplicate-credit checks with the exchange's real candles and a virtual test position. Cloud default Node lookup returned `EAI_AGAIN`, and enabling the configured proxy exposed an HTTP 403 at CONNECT. These are observations from Cloud. The Windows timeout cause and a live Vercel Preview remain verification gates.
+
+### Settlement feed options
+
+- **Binance Global and Binance.US** supply the existing exchange-based USDT evidence. Each is its own venue. Availability and adequate traded candles must be verified from local and Vercel egress. [Binance market data](https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md) · [Binance.US API](https://docs.binance.us/)
+- **Pyth Hermes** is the first oracle candidate to validate for a separate USD market version. Its authenticated historical endpoint selects the first update at or after a requested UTC second. Confirm all four feed IDs, archive access, publication delay, and confidence bounds with real data. Store the signed payload and require a matching feed ID, timestamp window, and confidence rule at both ends. The current Solana account value alone cannot recreate an earlier boundary. [Historical Hermes updates](https://docs.pyth.network/api-reference/hermes/price-updates-at-time) · [Solana verification](https://docs.pyth.network/pro/use-prices-on-blockchain/solana)
+- **Chainlink Data Streams** is a second candidate. Its authenticated historical reports support timestamp queries and Solana verification. Confirm coverage and access for SOL, BTC, ETH, and BNB in the same quote currency and test report validity for each boundary. The free public settlement viewer lags by at least 15 minutes, beyond this demo's refund window. [Data Streams API](https://docs.chain.link/data-streams/reference/data-streams-api) · [Settlement verifier](https://docs.chain.link/data-streams/reference/data-streams-api/settlement-verifier)
+- **CoinGecko** remains an indicative USD feed. Historical range sampling depends on range and product tier, so a successful current quote does not supply the existing minute-candle evidence. [Historical range granularity](https://docs.coingecko.com/reference/coins-id-market-chart-range)
+
+An oracle would use a new provider and observation policy on new markets only. The present exchange rules, evidence checks, and refund paths still govern open markets.
+
+For fixture-SOL trading, follow [Local funded frontend](#local-funded-frontend).
 
 For the legacy Anchor program, use Anchor CLI 0.32.1 and Solana CLI 2.3.0. The workspace selects stable Rust for host checks and IDL generation. Keep host builds on stable to avoid the affected nightly AVX-512 backend in the locked `curve25519-dalek` version. Solana uses its bundled compiler for the SBF build. [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0620)
 
@@ -51,7 +93,9 @@ Funded mode is disabled in ordinary builds and on hosted previews. For local dev
 - `VITE_FUNDED_LOCAL_GENESIS` set to the output of `solana genesis-hash --url http://127.0.0.1:<port>`.
 - `VITE_FUNDED_LOCAL_PROGRAM_SHA256` set to the SHA-256 of the local SBF file.
 
-Open Vite on loopback. The UI verifies the local genesis and immutable genesis-loaded executable before preparing transactions. The signer is checked again before raw submission. The Devnet program remains disabled for funded requests.
+Open Vite on loopback and choose Funded mode. Enter an SOL spending amount after selecting a market and outcomes. The UI sizes the purchase using the program’s whole-share quotes and displays any unspent amount, the separate network fee and position rent, and the estimated wallet debit. After a stale quote, refresh it before confirming.
+
+The UI verifies the local genesis and immutable genesis-loaded executable before preparing transactions. The signer is checked again before raw submission. The Devnet program remains disabled for funded requests.
 
 Run `npm run test:funded-browser` with the SBF file built, Solana CLI 2.3.0 on the path, and Chromium available. Set `FUNDED_CHROMIUM` for a custom executable or install Chromium with `npx playwright-core install chromium`. The test starts its own isolated validator and Vite servers, mints fixture balances locally, and never uses a connected wallet. Set `FUNDED_SCREENSHOT_DIR` to save browser captures.
 

@@ -5,7 +5,8 @@ import {
 } from '@solana/web3.js';
 import bs58 from 'bs58';
 import { accountDiscriminator, decodeAccount, decodeQuote, encodeInstruction, idl } from './idl.ts';
-import { formatSol, localConfig, spendableRpcLamports, type LocalConfig, type MarketState, type PositionState } from './model.ts';
+import { findFundedBudgetQuote, formatSol, localConfig, maxFundedQuantity, spendableRpcLamports,
+  type LocalConfig, type MarketState, type PositionState } from './model.ts';
 
 const program = new PublicKey(idl.address);
 const loader = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
@@ -168,10 +169,20 @@ export class FundedClient {
       args: { nonce, question, outcomes, close_slot: closeSlot, seed_lamports: seed }
     });
   }
-  async quote(market: Market, trader: PublicKey, selection: Selection): Promise<BuyQuote> {
+  async quoteBudget(market: Market, trader: PublicKey, weights: number[], budget: bigint, signal: AbortSignal) {
+    const limit = maxFundedQuantity(market.exposures, weights);
+    if (limit < 1n) throw new Error('The selected outcomes have reached their exposure limit.');
+    const { blockhash } = await this.connection.getLatestBlockhash(confirmed);
+    const result = await findFundedBudgetQuote(budget, limit, market.sequence, quantity =>
+      this.quote(market, trader, { weights, quantity }, blockhash), signal);
+    if (!result) throw new Error('This amount cannot buy one whole share. Increase your spending amount.');
+    return { quote: result.quote, selection: { weights, quantity: result.quantity } };
+  }
+
+  private async quote(market: Market, trader: PublicKey, selection: Selection, blockhash: string): Promise<BuyQuote> {
     const ix = instruction('quote_funded_buy', { market: market.address }, { selection });
-    const prepared = await this.prepare(trader, [ix]);
-    const result = await this.connection.simulateTransaction(new VersionedTransaction(prepared.transaction.compileMessage()), {
+    const transaction = new Transaction({ feePayer: trader, recentBlockhash: blockhash }).add(ix);
+    const result = await this.connection.simulateTransaction(new VersionedTransaction(transaction.compileMessage()), {
       sigVerify: false, replaceRecentBlockhash: true, commitment: confirmed
     });
     if (result.value.err) throw new Error(transactionError({ logs: result.value.logs }));

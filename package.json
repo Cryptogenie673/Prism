@@ -7,10 +7,12 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "test": "node --test tests/lmsr.test.ts tests/funded-frontend.test.ts",
+    "test": "node --test tests/lmsr.test.ts tests/funded-frontend.test.ts tests/demo-markets.test.ts",
     "test:funded": "node --test tests/funded-markets.test.mjs",
     "preview": "vite preview",
-    "test:funded-browser": "node --test tests/funded-browser.test.mjs"
+    "test:funded-browser": "node --test tests/funded-browser.test.mjs",
+    "test:live-prices": "node tools/check-demo-prices.ts",
+    "diagnose:prices": "node tools/diagnose-price-network.ts"
   },
   "dependencies": {
     "@solana/wallet-adapter-base": "^0.9.28",

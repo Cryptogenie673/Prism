@@ -1,9 +1,15 @@
+import { probabilities } from '../lmsr.ts';
+import { formatAmount, parseAmount } from '../tradeAmounts.ts';
+
 export const LAMPORTS_PER_SOL = 1_000_000_000n;
 export const LAMPORTS_PER_SHARE = 10_000_000n;
 export const TICKS_PER_SHARE = 10_000n;
 export const MAX_U64 = 2n ** 64n - 1n;
 export const MAX_TRADING_SLOTS = 7_776_000n;
 export const RESOLUTION_WINDOW = 216_000n;
+const MAX_QUANTITY = 1_000n;
+const MAX_EXPOSURE = 100_000n * TICKS_PER_SHARE;
+const solUnit = { label: 'SOL', decimals: 9, max: MAX_U64 };
 
 const minSeeds = [0n, 0n, 693_147_181n, 1_098_612_289n, 1_386_294_362n];
 const publicGenesisPrefixes = ['EtWTRABZaYq6iMfeYKouRu166VU2xqa1', '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', '4uhcVJyU9pJkvQyS88uRDiswHXSCkY3z'];
@@ -40,9 +46,7 @@ export function localConfig(host: string, endpoint?: string, genesis?: string, p
 }
 
 export function formatSol(value: bigint): string {
-  const whole = value / LAMPORTS_PER_SOL;
-  const decimals = String(value % LAMPORTS_PER_SOL).padStart(9, '0').replace(/0+$/, '');
-  return whole + (decimals ? '.' + decimals : '') + ' SOL';
+  return formatAmount(value, solUnit.decimals) + ' SOL';
 }
 
 export function spendableRpcLamports(value: number): bigint {
@@ -52,11 +56,7 @@ export function spendableRpcLamports(value: number): bigint {
 }
 
 export function parseSol(input: string): bigint {
-  if (!/^\d{1,20}(?:\.\d{1,9})?$/.test(input.trim())) throw new Error('Enter SOL with up to nine decimal places.');
-  const [whole, fraction = ''] = input.trim().split('.');
-  const value = BigInt(whole) * LAMPORTS_PER_SOL + BigInt(fraction.padEnd(9, '0'));
-  if (value > MAX_U64) throw new Error('SOL amount is too large.');
-  return value;
+  return parseAmount(input, solUnit);
 }
 
 export function parseUnsigned(input: string, maximum: bigint, label: string): bigint {
@@ -85,27 +85,48 @@ export function selectionWeights(values: string[], outcomes: number): number[] {
   return weights;
 }
 
-export function quoteCap(cost: bigint, toleranceBps: bigint): bigint {
-  if (toleranceBps < 0n || toleranceBps > 1_000n) throw new Error('Slippage must be between 0% and 10%.');
-  const maximum = (cost * (10_000n + toleranceBps) + 9_999n) / 10_000n;
-  if (maximum > MAX_U64) throw new Error('Maximum cost exceeds the supported limit.');
-  return maximum;
+export function maxFundedQuantity(exposures: bigint[], weights: number[]): bigint {
+  return weights.reduce((limit, weight, i) => {
+    if (weight === 0) return limit;
+    const available = (MAX_EXPOSURE - exposures[i]) / BigInt(weight);
+    return available < limit ? available : limit;
+  }, MAX_QUANTITY);
+}
+
+export async function findFundedBudgetQuote<T extends { cost: bigint; sequence: bigint }>(
+  budget: bigint, limit: bigint, sequence: bigint,
+  quoteShares: (quantity: bigint) => Promise<T>, signal?: AbortSignal
+) {
+  if (budget <= 0n) return null;
+  let low = 1n;
+  let high = limit;
+  let best: { quantity: bigint; quote: T } | null = null;
+  while (low <= high) {
+    signal?.throwIfAborted();
+    const quantity = (low + high) / 2n;
+    const quote = await quoteShares(quantity);
+    signal?.throwIfAborted();
+    if (quote.sequence !== sequence) throw new Error('Another trade changed the market. Refresh and get a new quote.');
+    if (quote.cost <= budget) {
+      best = { quantity, quote };
+      if (quote.cost === budget) break;
+      low = quantity + 1n;
+    } else {
+      high = quantity - 1n;
+    }
+  }
+  return best;
 }
 
 export function payout(ticks: bigint): bigint {
   return ticks * (LAMPORTS_PER_SHARE / TICKS_PER_SHARE);
 }
 
-export function priceImpact(exposures: bigint[], weights: number[], quantity: bigint, outcomes: number): number[] {
-  function probabilities(values: number[]) {
-    const peak = Math.max(...values);
-    const terms = values.map(value => Math.exp((value - peak) / 1_000_000));
-    const sum = terms.reduce((total, term) => total + term, 0);
-    return terms.map(term => term / sum);
-  }
-  const before = exposures.slice(0, outcomes).map(Number);
-  const after = probabilities(before.map((value, i) => value + Number(quantity) * weights[i]));
-  return probabilities(before).map((value, i) => (after[i] - value) * 100);
+export function fundedProbabilities(exposures: bigint[], weights: number[], quantity: bigint, outcomes: number) {
+  const toShares = (ticks: bigint) => Number(ticks) / Number(TICKS_PER_SHARE);
+  const before = exposures.slice(0, outcomes);
+  const after = before.map((value, i) => value + quantity * BigInt(weights[i]));
+  return { before: probabilities(before.map(toShares)), after: probabilities(after.map(toShares)) };
 }
 
 export function marketActions(market: MarketState, slot: bigint, wallet?: string) {
