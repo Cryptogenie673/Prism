@@ -232,7 +232,7 @@ function App() {
                 <div className="chart-card">
 
                   <div className="section-heading">
-                    <h3>Market probability</h3>
+                    <h3>LMSR implied prices</h3>
 
                     <small>
                       {history.length - 1}{' '}
@@ -428,8 +428,8 @@ function App() {
 
                   <small>
                     {mode === 'standard'
-                      ? 'Implied probability'
-                      : 'Expected payout per share'}
+                      ? 'Combined LMSR implied price'
+                      : 'Model-implied payout per share'}
                   </small>
 
                 </div>

@@ -110,7 +110,7 @@ export class FundedClient {
       disableRetryOnRateLimit: true,
       fetchMiddleware: (url, init, fetch) => {
         const deadline = AbortSignal.timeout(12_000);
-        const signal = init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
+        const signal = init?.signal == null ? deadline : AbortSignal.any([init.signal, deadline]);
         fetch(url, { ...init, redirect: 'error', signal });
       }
     });

@@ -261,6 +261,9 @@ test('seed requirement, isolated vaults and atomic rollback on initialization fa
   const failed = addresses(1);
   assert.equal(await connection.getAccountInfo(failed.market), null);
   assert.equal(await connection.getAccountInfo(failed.vault), null);
+  const distantClose = BigInt(await connection.getSlot()) + 7_777_000n;
+  await expectProgramError(createMarket(1, seed, ['A', 'B'], distantClose), 'TradingWindowTooLong', sponsor);
+  await expectProgramError(createMarket(1, seed, ['A', 'B'], maxU64), 'ArithmeticOverflow', sponsor);
 
   await send([createMarket(2), createMarket(3, 693_147_181n, ['Yes', 'No'])], sponsor);
   const vaults = await Promise.all([2, 3].map(nonce => connection.getAccountInfo(addresses(nonce).vault)));
@@ -411,6 +414,31 @@ async function waitForSlot(slot) {
     await delay(250);
   }
 }
+
+test('same-sequence purchases from two wallets commit once and atomically reject the stale transaction', async () => {
+  await send([createMarket(12)], sponsor);
+  const accounts = [addresses(12), addresses(12, otherTrader.publicKey)];
+  const owners = [trader, otherTrader];
+  const quote = await getQuote(accounts[0].market);
+  const purchases = await Promise.allSettled(accounts.map(({ market, position, vault }, i) => {
+    const owner = owners[i].publicKey;
+    return send([openPosition(market, position, owner), buy({ market, position, vault }, quote, { owner })], owners[i]);
+  }));
+  assert.equal(purchases.filter(result => result.status === 'fulfilled').length, 1);
+  const loser = purchases.findIndex(result => result.status === 'rejected');
+  const staleCode = idl.errors.find(item => item.name === 'StaleQuote').code;
+  assert.match(purchases[loser].reason.message, new RegExp('"Custom":' + staleCode + '\\b'));
+  assert.equal(await connection.getAccountInfo(accounts[loser].position), null);
+  assert.ok(await connection.getAccountInfo(accounts[1 - loser].position));
+  assert.equal(await vaultSpendable(accounts[0].vault), seed + quote.cost);
+  assert.equal((await marketLifecycle(accounts[0].market)).totalPaid, quote.cost);
+  const refreshed = await getQuote(accounts[loser].market);
+  assert.equal(refreshed.sequence, quote.sequence + 1n);
+  const { market, position } = accounts[loser];
+  const owner = owners[loser].publicKey;
+  await send([openPosition(market, position, owner), buy(accounts[loser], refreshed, { owner })], owners[loser]);
+  assert.equal(await vaultSpendable(accounts[0].vault), seed + quote.cost + refreshed.cost);
+});
 
 test('authorized resolution pays weighted, standard and losing positions once and protects winning liabilities', async () => {
   const accounts = addresses(10);

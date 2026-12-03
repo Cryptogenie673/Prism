@@ -264,4 +264,6 @@ pub enum MarketError {
     PositionAlreadyClaimed,
     #[msg("Withdrawal amount must be positive")]
     InvalidWithdrawalAmount,
+    #[msg("Funded trading duration exceeds the maximum of 7776000 slots")]
+    TradingWindowTooLong,
 }

@@ -16,3 +16,9 @@
 3. Review funded UX with real wallet software against a local validator. Add a controlled Devnet compatibility and end-to-end rehearsal only under separate approval. Keep the demo available throughout.
 4. Establish version and migration policy for future funded layouts. The Phase 1 layout was used for local testing and has no deployed migration procedure in this change.
 5. Obtain separate owner approval for a Devnet-only rollout and rehearsal with test SOL. Keep Devnet and mainnet deployments out of the implementation and review workflow.
+
+## Phase 4 review and rollout gates
+
+- Review [Stage 10 security, dependency and governance findings](docs/STAGE_10_SECURITY.md) with the team. Rehearse the proposed independent review policy for performance evidence. Keep on-chain governance changes in a later, versioned proposal.
+- Verify the production domain is pinned to the expected combined-app deployment through the Vercel project settings and then merge Phases 2, 3 and 4 in order.
+- Complete the actual-wallet rehearsal, approval, reproducible artifact review, authority proof, finalized inventory, and rollback exercises in the [Devnet readiness runbook](docs/DEVNET_RUNBOOK.md). Funded activation remains gated.
