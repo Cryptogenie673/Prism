@@ -329,6 +329,57 @@ mod tests {
     }
 
     #[test]
+    fn randomized_books_cover_every_winner_and_refund_through_exposure_cap() {
+        let mut state = 42_u64;
+        let mut next = || {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            state >> 32
+        };
+        for outcomes in 2..=4 {
+            for _ in 0..12 {
+                let mut market = funded_market();
+                market.outcomes.truncate(outcomes);
+                let mut traders = std::array::from_fn(|_| position([0; 4], 0));
+                let mut spendable = pricing::seed_reserve(outcomes).unwrap();
+                for trade in 0..144 {
+                    let chosen = next() as usize % outcomes;
+                    let trader = &mut traders[next() as usize % 4];
+                    let before = market.exposures;
+                    for (index, q) in market.exposures.iter_mut().enumerate().take(outcomes) {
+                        let delta = match trade {
+                            0..=105 if index == 0 => 10_000_000,
+                            0..=105 => 0,
+                            _ if index == chosen => 1,
+                            _ => next() % 10_000_001,
+                        };
+                        let accepted = delta.min(pricing::MAX_EXPOSURE - *q);
+                        *q += accepted;
+                        trader.exposures[index] += accepted;
+                    }
+                    let paid = pricing::buy_cost(&before, &market.exposures, outcomes).unwrap();
+                    trader.paid_lamports += paid;
+                    market.total_paid += paid;
+                    spendable += paid;
+                    assert!(
+                        spendable >= open_liability(market.exposures, market.total_paid).unwrap()
+                    );
+                }
+                assert_eq!(market.exposures[0], pricing::MAX_EXPOSURE);
+                market.status = FundedMarketStatus::Resolved;
+                for winner in 0..outcomes as u8 {
+                    market.winner = Some(winner);
+                    let liability = payout_for_outcome(&market.exposures, winner).unwrap();
+                    require_covered_payment(spendable, spendable - liability, liability).unwrap();
+                    check_claim_orders(&market, &traders, liability);
+                }
+                market.status = FundedMarketStatus::Cancelled;
+                market.winner = None;
+                check_claim_orders(&market, &traders, market.total_paid);
+            }
+        }
+    }
+
+    #[test]
     fn rejects_debits_that_would_overdraw_or_breach_reserves() {
         assert!(require_covered_payment(100, 60, 40).is_ok());
         assert!(require_covered_payment(100, 60, 41).is_err());

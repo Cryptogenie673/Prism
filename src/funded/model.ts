@@ -2,6 +2,7 @@ export const LAMPORTS_PER_SOL = 1_000_000_000n;
 export const LAMPORTS_PER_SHARE = 10_000_000n;
 export const TICKS_PER_SHARE = 10_000n;
 export const MAX_U64 = 2n ** 64n - 1n;
+export const MAX_TRADING_SLOTS = 7_776_000n;
 export const RESOLUTION_WINDOW = 216_000n;
 
 const minSeeds = [0n, 0n, 693_147_181n, 1_098_612_289n, 1_386_294_362n];

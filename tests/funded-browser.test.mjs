@@ -255,7 +255,8 @@ test('browser signs local funded creation, both purchase modes, sponsor resoluti
     await page.getByLabel('Market', { exact: true }).selectOption({ label });
     await page.getByLabel('Quantity', { exact: true }).fill('2');
     await page.getByRole('button', { name: 'Get on-chain quote' }).click();
-    for (const copy of ['Estimated network fee', 'Maximum purchase cost', 'Estimated price impact and potential payout']) {
+    for (const copy of ['Estimated network fee', 'Maximum trade cost before fees and rent',
+      'Estimated total wallet debit', 'Gross payout if this outcome wins']) {
       await page.getByText(copy, { exact: true }).waitFor();
     }
     await screenshot(page, 'fuzzy-funded-quote.png');

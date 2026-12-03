@@ -1124,6 +1124,11 @@
       "code": 6114,
       "name": "InvalidWithdrawalAmount",
       "msg": "Withdrawal amount must be positive"
+    },
+    {
+      "code": 6115,
+      "name": "TradingWindowTooLong",
+      "msg": "Funded trading duration exceeds the maximum of 7776000 slots"
     }
   ],
   "types": [

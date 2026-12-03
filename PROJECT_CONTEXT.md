@@ -19,3 +19,9 @@ Stage 10 uses separate `FundedMarket`, `FundedPosition`, and per-market `MarketV
 The demo frontend still uses virtual credits. Phase 3 adds a separate funded UI driven by the generated IDL. It provides market creation, on-chain quotes and buys, wallet and transaction status, funded positions, resolution, cancellation, claims, and sponsor surplus. Funded mode is disabled on public previews and against Devnet. It requires a loopback page, a loopback RPC endpoint, the expected local genesis hash, and a verified genesis-loaded SBF binary SHA-256. All transaction testing uses local fixture SOL.
 
 The sponsor is trusted to report the winning outcome. The program stores an evidence hash without authenticating the evidence. Funded Devnet compatibility and a separately approved rollout remain pending.
+
+## Phase 4 security and readiness
+
+Phase 4 is stacked on the funded frontend while the production merge gate is pending. New funded markets have a maximum trading duration of 7,776,000 slots. Existing legacy and funded layouts are unchanged. Adversarial coverage includes concurrent same-sequence purchases, atomic rollback, and randomized trading through extreme exposure and settlement states.
+
+Read the [security and governance review](docs/STAGE_10_SECURITY.md) and the [Devnet readiness and rollback runbook](docs/DEVNET_RUNBOOK.md). A second finalized Devnet inventory found zero funded markets, positions and vaults and one legacy market and position. The active binary and authority were read from ProgramData. An unsigned simulation confirmed that the deployed program does not recognize the funded quote instruction. Authority control and a funded rollout still require separate verification and approval. The funded UI remains local-only.

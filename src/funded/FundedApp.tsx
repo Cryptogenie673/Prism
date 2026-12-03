@@ -7,7 +7,7 @@ import {
   type BuyQuote, type Market, type Pending, type Position, type Prepared, type Selection
 } from './client.ts';
 import {
-  entitlement, formatSol, marketActions, MAX_U64, minimumSeed, parseSol, parseUnsigned,
+  entitlement, formatSol, marketActions, MAX_TRADING_SLOTS, MAX_U64, minimumSeed, parseSol, parseUnsigned,
   payout, priceImpact, quoteCap, RESOLUTION_WINDOW, selectionWeights, type LocalConfig
 } from './model.ts';
 
@@ -166,7 +166,7 @@ function FundedSession({ client, wallet }: { client: FundedClient; wallet: Walle
     {!snapshot && !readError && <p role="status">Verifying the local validator…</p>}
     {!identity && <p>Connect a test wallet to view funded positions or prepare transactions.</p>}
     {identity && !signTransaction && <p>This wallet must support signing local transactions.</p>}
-    {snapshot && page === 'create' && <CreateMarket client={client} slot={snapshot.slot} run={run} disabled={disabled} />}
+    {snapshot && page === 'create' && <CreateMarket client={client} run={run} disabled={disabled} />}
     {snapshot && page === 'markets' && (!market ? <p>No funded markets on this validator.</p> : <>
       <label className="funded-field">Market
         <select aria-label="Market" value={market.address.toBase58()} onChange={event => setSelected(event.target.value)}>
@@ -186,7 +186,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 const byteLength = (value: string) => new TextEncoder().encode(value).length;
 
-function CreateMarket({ client, slot, run, disabled }: { client: FundedClient; slot: bigint; run: Run; disabled: boolean }) {
+function CreateMarket({ client, run, disabled }: { client: FundedClient; run: Run; disabled: boolean }) {
   const [question, setQuestion] = useState('');
   const [labels, setLabels] = useState('');
   const [duration, setDuration] = useState('1500');
@@ -205,7 +205,7 @@ function CreateMarket({ client, slot, run, disabled }: { client: FundedClient; s
       }
       const seedLamports = parseSol(seed);
       if (seedLamports < neededSeed) throw new Error('Seed funding must be at least ' + formatSol(neededSeed) + ', plus rent.');
-      const slots = parseUnsigned(duration, MAX_U64 - slot - RESOLUTION_WINDOW, 'Trading duration');
+      const slots = parseUnsigned(duration, MAX_TRADING_SLOTS, 'Trading duration');
       if (slots === 0n) throw new Error('Choose a positive trading duration.');
       const freshSlot = BigInt(await client.connection.getSlot());
       if (freshSlot + slots + RESOLUTION_WINDOW > MAX_U64) throw new Error('The close slot exceeds the supported limit.');
@@ -220,6 +220,7 @@ function CreateMarket({ client, slot, run, disabled }: { client: FundedClient; s
     <Field label="Question"><input value={question} onChange={event => setQuestion(event.target.value)} required /></Field>
     <Field label="Outcomes, one per line"><textarea value={labels} onChange={event => setLabels(event.target.value)} rows={4} required /></Field>
     <Field label="Trading duration in slots"><input inputMode="numeric" value={duration} onChange={event => setDuration(event.target.value)} required /></Field>
+    <p>Maximum trading duration is {MAX_TRADING_SLOTS.toLocaleString('en-US')} slots. Wall-clock duration varies.</p>
     <Field label="Sponsor seed in SOL"><input inputMode="decimal" value={seed} onChange={event => setSeed(event.target.value)} required /></Field>
     {minimum !== null && <p>Minimum seed {formatSol(minimum)}, plus rent and fee.</p>}
     <button disabled={disabled}>Create and fund market</button>
@@ -360,13 +361,14 @@ function Purchase({ client, market, slot, wallet, run, disabled }: {
     {preview && !stale && <>
       <dl className="funded-stats">
         <div><dt>Estimated cost</dt><dd>{formatSol(preview.quote.cost)}</dd></div>
-        <div><dt>Maximum purchase cost</dt><dd>{formatSol(preview.cap)}</dd></div>
+        <div><dt>Maximum trade cost before fees and rent</dt><dd>{formatSol(preview.cap)}</dd></div>
         <div><dt>Estimated network fee</dt><dd>{formatSol(preview.fee)}</dd></div>
         <div><dt>Position rent</dt><dd>{formatSol(preview.rent)}</dd></div>
+        <div><dt>Estimated total wallet debit</dt><dd>{formatSol(preview.quote.cost + preview.fee + preview.rent)}</dd></div>
         <div><dt>Quote expires at slot</dt><dd>{preview.quote.expires.toString()}</dd></div>
       </dl>
       <table className="funded-table"><caption>Estimated price impact and potential payout</caption>
-        <thead><tr><th>Winner</th><th>Price impact (pp)</th><th>Payout for this buy</th></tr></thead>
+        <thead><tr><th>Winner</th><th>LMSR price impact (pp)</th><th>Gross payout if this outcome wins</th></tr></thead>
         <tbody>{priceImpact(market.exposures, preview.selection.weights, preview.selection.quantity, market.outcomes.length)
           .map((impact, i) => <tr key={market.outcomes[i]}><td>{market.outcomes[i]}</td><td>{impact.toFixed(2)}</td>
             <td>{formatSol(payout(BigInt(preview.selection.weights[i]) * preview.selection.quantity))}</td></tr>)}</tbody>

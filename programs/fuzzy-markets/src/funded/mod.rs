@@ -13,6 +13,7 @@ const POSITION_SEED: &[u8] = b"funded-position";
 const MAX_QUANTITY: u64 = 1_000;
 const QUOTE_TTL_SLOTS: u64 = 150;
 const RESOLUTION_WINDOW_SLOTS: u64 = 216_000;
+const MAX_FUNDED_TRADING_SLOTS: u64 = 7_776_000;
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone)]
 pub struct CreateFundedMarketArgs {
@@ -175,10 +176,7 @@ pub fn create(ctx: Context<CreateFundedMarket>, args: CreateFundedMarketArgs) ->
             FundedError::InvalidOutcomes
         );
     }
-    require!(
-        Clock::get()?.slot < args.close_slot,
-        FundedError::MarketClosed
-    );
+    require_trading_window(Clock::get()?.slot, args.close_slot)?;
     require!(
         args.seed_lamports >= minimum_seed,
         FundedError::InsufficientCollateral
@@ -351,6 +349,15 @@ fn add_exposures(exposures: [u64; 4], deltas: [u64; 4]) -> Result<[u64; 4]> {
     Ok(next)
 }
 
+fn require_trading_window(slot: u64, close_slot: u64) -> Result<()> {
+    require!(close_slot > slot, FundedError::MarketClosed);
+    require!(
+        close_slot - slot <= MAX_FUNDED_TRADING_SLOTS,
+        FundedError::TradingWindowTooLong
+    );
+    Ok(())
+}
+
 fn require_trading(market: &FundedMarket, slot: u64) -> Result<()> {
     require!(
         market.status == FundedMarketStatus::Open && slot < market.close_slot,
@@ -377,6 +384,15 @@ fn spendable(vault: &Account<MarketVault>) -> Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_positive_bounded_trading_windows_can_be_created() {
+        assert!(require_trading_window(100, 99).is_err());
+        assert!(require_trading_window(100, 100).is_err());
+        assert!(require_trading_window(100, 101).is_ok());
+        assert!(require_trading_window(100, 100 + MAX_FUNDED_TRADING_SLOTS).is_ok());
+        assert!(require_trading_window(100, 101 + MAX_FUNDED_TRADING_SLOTS).is_err());
+    }
 
     #[test]
     fn weights_are_independent_and_inactive_outcomes_must_be_zero() {
