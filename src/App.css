@@ -935,3 +935,23 @@ html body {
 .market-price-table :is(th, td):first-child { text-align: left; }
 .market-results { margin-top: 1rem; }
 .market-results ul { padding-left: 1.2rem; }
+
+/* Devnet trust signals */
+.wallet-connect { display: grid; gap: 6px; justify-items: end; }
+.devnet-badge {
+  display: inline-block;
+  border: 1px solid #c5f36b;
+  color: #c5f36b;
+  background: #171d19;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: .75rem;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+.wallet-help { color: var(--muted); max-width: 260px; text-align: right; }
+.wallet-help a { color: var(--accent); }
+@media (max-width: 700px) {
+  .wallet-connect { justify-items: start; }
+  .wallet-help { text-align: left; max-width: none; }
+}

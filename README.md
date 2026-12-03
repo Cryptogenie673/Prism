@@ -1,4 +1,28 @@
-# React + TypeScript + Vite
+# Fuzzy Markets
+
+A four-outcome (SOL, ETH, BNB, BTC) confidence-weighted LMSR prediction market on **Solana Devnet (test money only)**. The winner is the asset with the largest percentage change. The Trading Helper shows fair value and risk inline in the trade ticket and on each Portfolio position; the standalone Analysis tab is retained for now. **Never deploy to mainnet or testnet.**
+
+## Deployment and chain identity
+
+- Network: **Devnet only.** Frontend defaults to `clusterApiUrl('devnet')`; set `VITE_DEVNET_RPC` to a dedicated free-tier RPC so demo traffic does not depend on the rate-limited public endpoint.
+- Program ID (IDL address): `83xZCXAXJKtXsXgqDu3cfFxBnNr9tg1SGJDfCHFsftkq` (upgradeable, owned by BPFLoaderUpgradeable).
+- Upgrade authority: `Cth38YNaxab4e1ozgqch8yPvjTssFVD6YhfLMrB93ddV`.
+
+Build and deploy (Devnet only):
+
+```bash
+npm ci
+cargo build-sbf --manifest-path programs/fuzzy-markets/Cargo.toml
+solana program deploy --url https://api.devnet.solana.com \
+  --program-id 83xZCXAXJKtXsXgqDu3cfFxBnNr9tg1SGJDfCHFsftkq \
+  target/deploy/fuzzy_markets.so
+```
+
+See [docs/DEVNET_RUNBOOK.md](docs/DEVNET_RUNBOOK.md) for the full pre-deploy evidence checklist, authority proof, rollback procedure, and the local-validator rehearsal. Funded mode is enabled only against a pinned local validator via `VITE_FUNDED_LOCAL_RPC` / `VITE_FUNDED_LOCAL_GENESIS` / `VITE_FUNDED_LOCAL_PROGRAM_SHA256`; it is disabled on hosted previews.
+
+## Trust model (stated plainly)
+
+Demo trades use virtual credits stored in the browser. Where live on-chain markets are used, **resolution is trusted and server-side from a single price venue** (Binance spot, CoinGecko as indicative fallback); there is no decentralized oracle. The sponsor is a trusted outcome reporter. Trading Helper hedges and fair-value figures are **advisory estimates**, not guarantees. On-chain deployment requires owner approval; no mainnet funds are involved.
 
 ## Fuzzy Markets development checks
 

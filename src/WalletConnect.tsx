@@ -46,6 +46,9 @@ export default function WalletConnect() {
 
   return (
     <div className="wallet-connect">
+      <span className="devnet-badge" role="status" title="Test money only — no real value">
+        Devnet · test money
+      </span>
       {connected && (
         <small style={{
           display: 'block',
@@ -61,6 +64,14 @@ export default function WalletConnect() {
       )}
 
       <WalletMultiButton />
+
+      <small className="wallet-help">
+        Switch your wallet to Devnet in Settings.{' '}
+        <a href="https://faucet.solana.com/" target="_blank" rel="noopener noreferrer">
+          Get free test SOL
+        </a>{' '}
+        — test SOL has no real value and is free from the faucet.
+      </small>
     </div>
   );
 }
