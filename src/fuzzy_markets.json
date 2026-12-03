@@ -161,6 +161,222 @@
       ]
     },
     {
+      "name": "cancel_funded_market",
+      "discriminator": [
+        219,
+        209,
+        162,
+        43,
+        186,
+        17,
+        109,
+        249
+      ],
+      "accounts": [
+        {
+          "name": "market",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  101,
+                  100,
+                  45,
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market.sponsor",
+                "account": "FundedMarket"
+              },
+              {
+                "kind": "account",
+                "path": "market.nonce",
+                "account": "FundedMarket"
+              }
+            ]
+          },
+          "relations": [
+            "vault"
+          ]
+        },
+        {
+          "name": "vault",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  101,
+                  100,
+                  45,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "actor",
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "claim_funded_position",
+      "discriminator": [
+        155,
+        19,
+        55,
+        53,
+        0,
+        188,
+        187,
+        62
+      ],
+      "accounts": [
+        {
+          "name": "market",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  101,
+                  100,
+                  45,
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market.sponsor",
+                "account": "FundedMarket"
+              },
+              {
+                "kind": "account",
+                "path": "market.nonce",
+                "account": "FundedMarket"
+              }
+            ]
+          },
+          "relations": [
+            "vault",
+            "position"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  101,
+                  100,
+                  45,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "position",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  101,
+                  100,
+                  45,
+                  112,
+                  111,
+                  115,
+                  105,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              },
+              {
+                "kind": "account",
+                "path": "trader"
+              }
+            ]
+          }
+        },
+        {
+          "name": "trader",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "position"
+          ]
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "create_funded_market",
       "discriminator": [
         63,
@@ -507,6 +723,107 @@
       ]
     },
     {
+      "name": "resolve_funded_market",
+      "discriminator": [
+        154,
+        128,
+        234,
+        250,
+        189,
+        132,
+        41,
+        167
+      ],
+      "accounts": [
+        {
+          "name": "market",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  101,
+                  100,
+                  45,
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market.sponsor",
+                "account": "FundedMarket"
+              },
+              {
+                "kind": "account",
+                "path": "market.nonce",
+                "account": "FundedMarket"
+              }
+            ]
+          },
+          "relations": [
+            "vault"
+          ]
+        },
+        {
+          "name": "vault",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  101,
+                  100,
+                  45,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "actor",
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "winner",
+          "type": "u8"
+        },
+        {
+          "name": "evidence_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "resolve_market",
       "discriminator": [
         155,
@@ -535,6 +852,102 @@
         {
           "name": "winner",
           "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "withdraw_funded_excess",
+      "discriminator": [
+        211,
+        52,
+        51,
+        135,
+        79,
+        13,
+        53,
+        58
+      ],
+      "accounts": [
+        {
+          "name": "market",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  101,
+                  100,
+                  45,
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market.sponsor",
+                "account": "FundedMarket"
+              },
+              {
+                "kind": "account",
+                "path": "market.nonce",
+                "account": "FundedMarket"
+              }
+            ]
+          },
+          "relations": [
+            "vault"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  101,
+                  100,
+                  45,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "sponsor",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "market"
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "lamports",
+          "type": "u64"
         }
       ]
     }
@@ -671,6 +1084,46 @@
       "code": 6106,
       "name": "SlippageExceeded",
       "msg": "Purchase price exceeds the maximum cost"
+    },
+    {
+      "code": 6107,
+      "name": "MarketFinalized",
+      "msg": "Funded market has already been finalized"
+    },
+    {
+      "code": 6108,
+      "name": "MarketNotFinalized",
+      "msg": "Funded market has not been finalized"
+    },
+    {
+      "code": 6109,
+      "name": "UnauthorizedMarketAuthority",
+      "msg": "Only the market sponsor can perform this action"
+    },
+    {
+      "code": 6110,
+      "name": "OutsideResolutionWindow",
+      "msg": "The market can only be resolved between close and the resolution deadline"
+    },
+    {
+      "code": 6111,
+      "name": "CancellationUnavailable",
+      "msg": "A non-empty market can only be cancelled after its resolution deadline"
+    },
+    {
+      "code": 6112,
+      "name": "MissingResolutionEvidence",
+      "msg": "Resolution evidence hash must be nonzero"
+    },
+    {
+      "code": 6113,
+      "name": "PositionAlreadyClaimed",
+      "msg": "This position has already been claimed"
+    },
+    {
+      "code": 6114,
+      "name": "InvalidWithdrawalAmount",
+      "msg": "Withdrawal amount must be positive"
     }
   ],
   "types": [
@@ -743,6 +1196,58 @@
             "type": {
               "vec": "string"
             }
+          },
+          {
+            "name": "resolution_deadline",
+            "type": "u64"
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "FundedMarketStatus"
+              }
+            }
+          },
+          {
+            "name": "winner",
+            "type": {
+              "option": "u8"
+            }
+          },
+          {
+            "name": "evidence_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "total_paid",
+            "type": "u64"
+          },
+          {
+            "name": "remaining_liability",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "FundedMarketStatus",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Open"
+          },
+          {
+            "name": "Resolved"
+          },
+          {
+            "name": "Cancelled"
           }
         ]
       }
@@ -768,6 +1273,14 @@
                 4
               ]
             }
+          },
+          {
+            "name": "paid_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "claimed",
+            "type": "bool"
           }
         ]
       }

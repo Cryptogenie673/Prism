@@ -130,6 +130,26 @@ pub mod fuzzy_markets {
             expires_at_slot,
         )
     }
+
+    pub fn resolve_funded_market(
+        ctx: Context<FinalizeFundedMarket>,
+        winner: u8,
+        evidence_hash: [u8; 32],
+    ) -> Result<()> {
+        funded::lifecycle::resolve(ctx, winner, evidence_hash)
+    }
+
+    pub fn cancel_funded_market(ctx: Context<FinalizeFundedMarket>) -> Result<()> {
+        funded::lifecycle::cancel(ctx)
+    }
+
+    pub fn claim_funded_position(ctx: Context<ClaimFundedPosition>) -> Result<()> {
+        funded::lifecycle::claim(ctx)
+    }
+
+    pub fn withdraw_funded_excess(ctx: Context<WithdrawFundedExcess>, lamports: u64) -> Result<()> {
+        funded::lifecycle::withdraw(ctx, lamports)
+    }
 }
 
 #[derive(Accounts)]
@@ -227,4 +247,21 @@ pub enum MarketError {
     StaleQuote,
     #[msg("Purchase price exceeds the maximum cost")]
     SlippageExceeded,
+
+    #[msg("Funded market has already been finalized")]
+    MarketFinalized,
+    #[msg("Funded market has not been finalized")]
+    MarketNotFinalized,
+    #[msg("Only the market sponsor can perform this action")]
+    UnauthorizedMarketAuthority,
+    #[msg("The market can only be resolved between close and the resolution deadline")]
+    OutsideResolutionWindow,
+    #[msg("A non-empty market can only be cancelled after its resolution deadline")]
+    CancellationUnavailable,
+    #[msg("Resolution evidence hash must be nonzero")]
+    MissingResolutionEvidence,
+    #[msg("This position has already been claimed")]
+    PositionAlreadyClaimed,
+    #[msg("Withdrawal amount must be positive")]
+    InvalidWithdrawalAmount,
 }

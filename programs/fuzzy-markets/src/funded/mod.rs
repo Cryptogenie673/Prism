@@ -3,13 +3,16 @@ use anchor_lang::system_program::{transfer, Transfer};
 
 use crate::MarketError as FundedError;
 
+pub mod lifecycle;
 mod pricing;
+pub use lifecycle::*;
 
 const MARKET_SEED: &[u8] = b"funded-market";
 const VAULT_SEED: &[u8] = b"funded-vault";
 const POSITION_SEED: &[u8] = b"funded-position";
 const MAX_QUANTITY: u64 = 1_000;
 const QUOTE_TTL_SLOTS: u64 = 150;
+const RESOLUTION_WINDOW_SLOTS: u64 = 216_000;
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone)]
 pub struct CreateFundedMarketArgs {
@@ -33,6 +36,13 @@ pub struct FundedQuote {
     pub expires_at_slot: u64,
 }
 
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Debug, InitSpace, PartialEq, Eq)]
+pub enum FundedMarketStatus {
+    Open,
+    Resolved,
+    Cancelled,
+}
+
 #[account]
 #[derive(InitSpace)]
 pub struct FundedMarket {
@@ -45,6 +55,12 @@ pub struct FundedMarket {
     pub question: String,
     #[max_len(4, 32)]
     pub outcomes: Vec<String>,
+    pub resolution_deadline: u64,
+    pub status: FundedMarketStatus,
+    pub winner: Option<u8>,
+    pub evidence_hash: [u8; 32],
+    pub total_paid: u64,
+    pub remaining_liability: u64,
 }
 
 #[account]
@@ -59,6 +75,8 @@ pub struct FundedPosition {
     pub market: Pubkey,
     pub trader: Pubkey,
     pub exposures: [u64; 4],
+    pub paid_lamports: u64,
+    pub claimed: bool,
 }
 
 #[derive(Accounts)]
@@ -143,6 +161,10 @@ pub fn create(ctx: Context<CreateFundedMarket>, args: CreateFundedMarketArgs) ->
         FundedError::InvalidQuestion
     );
     let minimum_seed = pricing::seed_reserve(args.outcomes.len())?;
+    let resolution_deadline = args
+        .close_slot
+        .checked_add(RESOLUTION_WINDOW_SLOTS)
+        .ok_or(FundedError::ArithmeticOverflow)?;
     for (index, outcome) in args.outcomes.iter().enumerate() {
         require!(
             !outcome.trim().is_empty()
@@ -185,20 +207,25 @@ pub fn create(ctx: Context<CreateFundedMarket>, args: CreateFundedMarketArgs) ->
         exposures: [0; 4],
         question: args.question,
         outcomes: args.outcomes,
+        resolution_deadline,
+        status: FundedMarketStatus::Open,
+        winner: None,
+        evidence_hash: [0; 32],
+        total_paid: 0,
+        remaining_liability: 0,
     });
     ctx.accounts.vault.market = ctx.accounts.market.key();
     Ok(())
 }
 
 pub fn open(ctx: Context<OpenFundedPosition>) -> Result<()> {
-    require!(
-        Clock::get()?.slot < ctx.accounts.market.close_slot,
-        FundedError::MarketClosed
-    );
+    require_trading(&ctx.accounts.market, Clock::get()?.slot)?;
     ctx.accounts.position.set_inner(FundedPosition {
         market: ctx.accounts.market.key(),
         trader: ctx.accounts.trader.key(),
         exposures: [0; 4],
+        paid_lamports: 0,
+        claimed: false,
     });
     Ok(())
 }
@@ -206,7 +233,7 @@ pub fn open(ctx: Context<OpenFundedPosition>) -> Result<()> {
 pub fn quote(ctx: Context<QuoteFundedBuy>, selection: FundedSelection) -> Result<FundedQuote> {
     let market = &ctx.accounts.market;
     let slot = Clock::get()?.slot;
-    require!(slot < market.close_slot, FundedError::MarketClosed);
+    require_trading(market, slot)?;
     let (_, _, cost_lamports) = price(market, &selection)?;
     Ok(FundedQuote {
         cost_lamports,
@@ -227,7 +254,7 @@ pub fn buy(
     let market = &mut ctx.accounts.market;
     let position = &mut ctx.accounts.position;
     let slot = Clock::get()?.slot;
-    require!(slot < market.close_slot, FundedError::MarketClosed);
+    require_trading(market, slot)?;
     require!(
         slot <= expires_at_slot
             && expires_at_slot <= slot.saturating_add(QUOTE_TTL_SLOTS)
@@ -247,9 +274,18 @@ pub fn buy(
     let after_payment = available
         .checked_add(cost)
         .ok_or(FundedError::ArithmeticOverflow)?;
-    let required_after_payment = liability(market_next)?;
+    let paid_next = position
+        .paid_lamports
+        .checked_add(cost)
+        .ok_or(FundedError::ArithmeticOverflow)?;
+    let total_paid = market
+        .total_paid
+        .checked_add(cost)
+        .ok_or(FundedError::ArithmeticOverflow)?;
+    let required_after_payment = open_liability(market_next, total_paid)?;
     require!(
-        available >= liability(market.exposures)? && after_payment >= required_after_payment,
+        available >= open_liability(market.exposures, market.total_paid)?
+            && after_payment >= required_after_payment,
         FundedError::InsufficientCollateral
     );
 
@@ -269,7 +305,9 @@ pub fn buy(
     );
     market.exposures = market_next;
     market.sequence = sequence_next;
+    market.total_paid = total_paid;
     position.exposures = position_next;
+    position.paid_lamports = paid_next;
     Ok(())
 }
 
@@ -313,8 +351,18 @@ fn add_exposures(exposures: [u64; 4], deltas: [u64; 4]) -> Result<[u64; 4]> {
     Ok(next)
 }
 
-fn liability(exposures: [u64; 4]) -> Result<u64> {
-    pricing::payout(exposures.into_iter().max().unwrap_or(0))
+fn require_trading(market: &FundedMarket, slot: u64) -> Result<()> {
+    require!(
+        market.status == FundedMarketStatus::Open && slot < market.close_slot,
+        FundedError::MarketClosed
+    );
+    Ok(())
+}
+
+fn open_liability(exposures: [u64; 4], total_paid: u64) -> Result<u64> {
+    let worst_outcome = pricing::payout(exposures.into_iter().max().unwrap_or(0))?;
+    // Settlement and refunds are mutually exclusive.
+    Ok(worst_outcome.max(total_paid))
 }
 
 fn spendable(vault: &Account<MarketVault>) -> Result<u64> {
