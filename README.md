@@ -1,3 +1,5 @@
+# fuzzy-2-mine
+
 # Fuzzy Markets — Trading Helper
 
 Read-only trading analysis for Solana prediction markets: price-level, head-to-head, and confidence-weighted "fuzzy" baskets. It only reads prices and shows numbers — it never sends a transaction.
