@@ -6,6 +6,7 @@ import {
   weightedPayout
 } from './lmsr';
 import WalletConnect from './WalletConnect';
+import Analysis from './Analysis';
 import './App.css';
 
 const outcomes = ['SOL', 'BTC', 'ETH', 'BNB'];
@@ -31,7 +32,7 @@ function App() {
   const [history, setHistory] = useState<number[][]>([
     [0.25, 0.25, 0.25, 0.25]
   ]);
-  const [page, setPage] = useState<'markets' | 'portfolio'>('markets');
+  const [page, setPage] = useState<'markets' | 'portfolio' | 'analysis'>('markets');
 
   const resolved = winner !== null;
   const prices = probabilities(q);
@@ -189,6 +190,13 @@ function App() {
             onClick={() => setPage('portfolio')}
           >
             Portfolio
+          </button>
+
+          <button
+            className={page === 'analysis' ? 'nav-active' : ''}
+            onClick={() => setPage('analysis')}
+          >
+            Analysis
           </button>
         </nav>
 
@@ -652,6 +660,8 @@ function App() {
           </section>
 
         )}
+
+        {page === 'analysis' && <Analysis q={q} b={100} />}
 
         <details className="demo-controls">
 
