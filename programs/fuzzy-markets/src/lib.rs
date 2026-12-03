@@ -1,5 +1,8 @@
 use anchor_lang::prelude::*;
 
+pub mod funded;
+use funded::*;
+
 declare_id!("83xZCXAXJKtXsXgqDu3cfFxBnNr9tg1SGJDfCHFsftkq");
 
 #[program]
@@ -93,6 +96,40 @@ pub mod fuzzy_markets {
 
         Ok(())
     }
+
+    pub fn create_funded_market(
+        ctx: Context<CreateFundedMarket>,
+        args: CreateFundedMarketArgs,
+    ) -> Result<()> {
+        funded::create(ctx, args)
+    }
+
+    pub fn open_funded_position(ctx: Context<OpenFundedPosition>) -> Result<()> {
+        funded::open(ctx)
+    }
+
+    pub fn quote_funded_buy(
+        ctx: Context<QuoteFundedBuy>,
+        selection: FundedSelection,
+    ) -> Result<FundedQuote> {
+        funded::quote(ctx, selection)
+    }
+
+    pub fn buy_funded_position(
+        ctx: Context<BuyFundedPosition>,
+        selection: FundedSelection,
+        max_cost_lamports: u64,
+        expected_sequence: u64,
+        expires_at_slot: u64,
+    ) -> Result<()> {
+        funded::buy(
+            ctx,
+            selection,
+            max_cost_lamports,
+            expected_sequence,
+            expires_at_slot,
+        )
+    }
 }
 
 #[derive(Accounts)]
@@ -175,4 +212,19 @@ pub enum MarketError {
 
     #[msg("Invalid winning outcome")]
     InvalidWinner,
+
+    #[msg("Market exposure limit exceeded")]
+    ExposureLimit = 100,
+    #[msg("Funded market arithmetic overflow")]
+    ArithmeticOverflow,
+    #[msg("LMSR charge could not be bounded to the required precision")]
+    PricingPrecision,
+    #[msg("Vault does not cover required collateral")]
+    InsufficientCollateral,
+    #[msg("Quote expiry is invalid or has passed")]
+    InvalidQuoteExpiry,
+    #[msg("Market has changed since this quote")]
+    StaleQuote,
+    #[msg("Purchase price exceeds the maximum cost")]
+    SlippageExceeded,
 }

@@ -28,6 +28,21 @@ anchor idl build --out "$PWD/target/idl/fuzzy_markets.json" -- --locked
 
 These commands produce the SBF program and generated IDL locally under `target/`. Running the two build steps separately preserves the existing Devnet program ID when a local build keypair differs.
 
+## Funded markets, Phase 1
+
+The funded instructions accept native SOL in separate program-owned market vaults. The React frontend continues to use virtual credits. The legacy market and position accounts retain their existing layouts and instructions.
+
+Phase 1 fixes liquidity at 100 shares and the full-share payout unit at 10,000,000 lamports. Weights use 0–10,000 basis points per outcome and can sum above 10,000. The maximum buy is 1,000 shares and each outcome is capped at 100,000 shares of exposure. For two, three, and four outcomes, minimum seed collateral is 693,147,181, 1,098,612,289, and 1,386,294,362 lamports respectively, plus account rent.
+
+- `create_funded_market` initializes a market and its vault and deposits the sponsor’s seed in one transaction. Derive the market PDA from `funded-market`, the sponsor pubkey, and the little-endian 8-byte nonce. Derive the vault from `funded-vault` and the market pubkey.
+- `open_funded_position` creates the trader’s position PDA using `funded-position`, the market pubkey, and the trader pubkey. The first purchase can include position creation in the same transaction.
+- `quote_funded_buy` returns the price in lamports, the market sequence, and the expiration slot. `buy_funded_position` recomputes the price and rejects stale sequences, invalid expirations, and prices above the trader’s cap. The cap covers the purchase price. Transaction fees and account rent are separate.
+- Pricing uses directed integer bounds throughout. Each successful quote charges between the exact rounded-up LMSR cost and two lamports above it. Each buy checks that the rent-excluded vault balance covers the largest prospective outcome liability before committing.
+
+After building SBF, run `npm run test:funded` with Solana CLI 2.3.0 on the path. The suite starts an isolated loopback validator with a temporary ledger, loads the program at genesis, and uses locally minted fixture lamports.
+
+Phase 1 accepts deposits and purchases in the test harness. Funded resolution, claims, refunds, and withdrawals are Phase 2 work. A rollout before those instructions are reviewed and implemented would leave collateral locked.
+
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
 Currently, two official plugins are available:

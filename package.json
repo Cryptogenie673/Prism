@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "test": "node --test tests/lmsr.test.ts",
+    "test:funded": "node --test tests/funded-markets.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
