@@ -1,0 +1,8 @@
+[workspace]
+members = ["programs/fuzzy-markets"]
+resolver = "3"
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1
