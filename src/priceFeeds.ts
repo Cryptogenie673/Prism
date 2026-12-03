@@ -1,6 +1,6 @@
 // Market data for indicative quotes and exact Binance spot boundary candles.
 import { ASSETS, type Asset } from "./assets.ts";
-import { CANDLE_MS, type BoundaryPrices } from "./demoMarkets.ts";
+import { CANDLE_MS, settlementVenues, venueRules, type BoundaryPrices, type SettlementVenue } from "./demoMarkets.ts";
 import { parseAmount } from "./tradeAmounts.ts";
 import { DEFAULT_VOL, estimateVol } from "./tradingHelper.ts";
 
@@ -8,13 +8,18 @@ const COINGECKO_IDS: Record<Asset, string> = {
   BTC: "bitcoin", ETH: "ethereum", SOL: "solana", BNB: "binancecoin",
 };
 const BINANCE = "https://data-api.binance.vision/api/v3";
-const BINANCE_MIRROR = "https://api.binance.com/api/v3";
+const BINANCE_US = "https://api.binance.us/api/v3";
+const candleHosts: Record<SettlementVenue, readonly string[]> = {
+  "Binance spot": [BINANCE, "https://api.binance.com/api/v3"],
+  "Binance.US spot": [BINANCE_US],
+};
+const cooldowns = new Map<string, { until: number; message: string }>();
 const MAX_PRICE_AGE_MS = 60_000;
 const CANDLE_PUBLICATION_MS = 2_000;
 const priceUnit = { label: "spot price", decimals: 8, max: 2n ** 64n - 1n };
 
 interface Observation { price: number; observedAt: number }
-type Feed = { source: "Binance"; quote: "USDT" } | { source: "CoinGecko"; quote: "USD" };
+type Feed = { source: "Binance" | "Binance.US"; quote: "USDT" } | { source: "CoinGecko"; quote: "USD" };
 export type LivePrices = Feed & { prices: Record<Asset, number>; observedAt: Record<Asset, number> };
 
 function record(value: unknown): Record<string, unknown> {
@@ -41,17 +46,53 @@ function observation(price: unknown, observedAt: unknown): Observation {
   return { price: positivePrice(price), observedAt };
 }
 
-async function request(url: string, signal?: AbortSignal): Promise<unknown> {
-  const deadline = AbortSignal.timeout(4_000);
-  const res = await fetch(url, { signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+function proxyRejection(error: unknown) {
+  for (let current = error, depth = 0; current instanceof Error && depth < 5; current = current.cause, depth++) {
+    const status = current.message.match(/Proxy response \((\d{3})\)/)?.[1];
+    if (status) return status;
+  }
+  return undefined;
 }
 
-async function binancePrices(assets: readonly Asset[], signal?: AbortSignal) {
+async function request(url: string, signal?: AbortSignal): Promise<unknown> {
+  signal?.throwIfAborted();
+  const origin = new URL(url).origin;
+  const cooldown = cooldowns.get(origin);
+  if (cooldown && cooldown.until > Date.now()) throw new Error(cooldown.message);
+  const deadline = AbortSignal.timeout(4_000);
+  let res: Response;
+  try {
+    res = await fetch(url, { signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
+  } catch (error) {
+    signal?.throwIfAborted();
+    const proxyStatus = proxyRejection(error);
+    const message = deadline.aborted ? "request timed out"
+      : proxyStatus ? `network proxy refused the HTTPS tunnel (HTTP ${proxyStatus})`
+      : "window" in globalThis ? "browser could not read the exchange response (network, CORS, or regional access)"
+      : "server could not connect to the exchange (check network or proxy)";
+    throw new Error(message, { cause: error });
+  }
+  if (res.status === 429 || res.status === 418) {
+    const retry = res.headers.get("Retry-After");
+    const retryAt = retry && /^\d+$/.test(retry) ? Date.now() + Number(retry) * 1000 : Date.parse(retry ?? "");
+    const message = `rate limited (HTTP ${res.status}); waiting before retrying`;
+    cooldowns.set(origin, { until: Math.max(Date.now() + 1_000, Number.isFinite(retryAt) ? retryAt : Date.now() + 60_000), message });
+    throw new Error(message);
+  }
+  if (res.status === 451) throw new Error("regional restriction (HTTP 451)");
+  if (res.status === 403) throw new Error("access denied (HTTP 403)");
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  try {
+    return await res.json();
+  } catch (error) {
+    throw new Error("exchange returned invalid JSON", { cause: error });
+  }
+}
+
+async function binancePrices(assets: readonly Asset[], base: string, signal?: AbortSignal) {
   return Promise.all(assets.map(async asset => {
-    const payload = await request(`${BINANCE}/trades?symbol=${asset}USDT&limit=1`, signal);
-    if (!Array.isArray(payload) || payload.length !== 1) throw new Error(`No Binance trade for ${asset}`);
+    const payload = await request(`${base}/trades?symbol=${asset}USDT&limit=1`, signal);
+    if (!Array.isArray(payload) || payload.length !== 1) throw new Error(`No trade for ${asset}`);
     const row = record(payload[0] as unknown);
     return observation(row.price, row.time);
   }));
@@ -70,11 +111,15 @@ async function coinGeckoPrices(assets: readonly Asset[], signal?: AbortSignal) {
 
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-export async function fetchLivePrices(assets: readonly Asset[], signal?: AbortSignal): Promise<LivePrices> {
-  let source: Feed = { source: "Binance", quote: "USDT" };
+export async function fetchLivePrices(
+  assets: readonly Asset[], signal?: AbortSignal, venue: SettlementVenue = "Binance spot"
+): Promise<LivePrices> {
+  const us = venue === "Binance.US spot";
+  const exchange = us ? "Binance.US" : "Binance";
+  let source: Feed = { source: exchange, quote: "USDT" };
   let observations: Observation[];
   try {
-    observations = await binancePrices(assets, signal);
+    observations = await binancePrices(assets, us ? BINANCE_US : BINANCE, signal);
   } catch (binanceError) {
     signal?.throwIfAborted();
     try {
@@ -82,7 +127,7 @@ export async function fetchLivePrices(assets: readonly Asset[], signal?: AbortSi
       source = { source: "CoinGecko", quote: "USD" };
     } catch (coinGeckoError) {
       signal?.throwIfAborted();
-      throw new Error(`Binance: ${errorMessage(binanceError)} · CoinGecko: ${errorMessage(coinGeckoError)}`, {
+      throw new Error(`${exchange}: ${errorMessage(binanceError)} · CoinGecko: ${errorMessage(coinGeckoError)}`, {
         cause: coinGeckoError,
       });
     }
@@ -122,34 +167,60 @@ export function livePricesFresh(snapshot: LivePrices, now: number): boolean {
     && snapshot.observedAt[asset] <= now + 5_000);
 }
 
-async function boundaryFrom(host: string, boundary: number, signal?: AbortSignal): Promise<BoundaryPrices> {
-  const start = boundary - CANDLE_MS;
-  const entries = await Promise.all(ASSETS.map(async asset => {
-    const rows = await request(
-      `${host}/klines?symbol=${asset}USDT&interval=1m&startTime=${start}&endTime=${boundary - 1}&limit=1`,
-      signal
-    );
-    if (!Array.isArray(rows) || rows.length !== 1) throw new Error(`Missing boundary candle for ${asset}`);
-    const row: unknown = rows[0];
-    if (!Array.isArray(row) || row[0] !== start || row[6] !== boundary - 1 || typeof row[4] !== "string"
-        || typeof row[8] !== "number" || !Number.isSafeInteger(row[8]) || row[8] <= 0) {
-      throw new Error(`Invalid boundary candle for ${asset}`);
-    }
-    const price = parseAmount(row[4], priceUnit);
-    if (price <= 0n) throw new Error(`Invalid settlement price for ${asset}`);
-    return [asset, price] as const;
-  }));
-  return { boundary, venue: "Binance spot", quote: "USDT", prices: Object.fromEntries(entries) as Record<Asset, bigint> };
+function tradedClose(row: unknown, start: number, boundary: number) {
+  if (!Array.isArray(row) || typeof row[0] !== "number" || !Number.isSafeInteger(row[0])
+    || row[0] < start || row[0] % CANDLE_MS !== 0 || row[6] !== row[0] + CANDLE_MS - 1
+    || row[6] >= boundary || typeof row[4] !== "string"
+    || typeof row[8] !== "number" || !Number.isSafeInteger(row[8]) || row[8] <= 0) return null;
+  const price = parseAmount(row[4], priceUnit);
+  return price > 0n ? { price, closeAt: row[6] } : null;
 }
 
-export async function fetchBoundaryPrices(boundary: number, signal?: AbortSignal): Promise<BoundaryPrices> {
-  if (!Number.isSafeInteger(boundary) || boundary < CANDLE_MS || boundary % CANDLE_MS !== 0 || boundary + CANDLE_PUBLICATION_MS > Date.now()) {
-    throw new Error("A complete UTC minute boundary is required.");
+async function boundaryFrom(venue: SettlementVenue, host: string, boundary: number, signal?: AbortSignal): Promise<BoundaryPrices> {
+  const { method, minutes } = venueRules[venue];
+  const start = boundary - minutes * CANDLE_MS;
+  const entries = await Promise.all(ASSETS.map(async asset => {
+    try {
+      const rows = await request(
+        `${host}/klines?symbol=${asset}USDT&interval=1m&startTime=${start}&endTime=${boundary - 1}&limit=${minutes}`,
+        signal
+      );
+      if (!Array.isArray(rows) || rows.length > minutes) throw new Error("invalid candle response");
+      const closes = rows.map(row => tradedClose(row, start, boundary)).filter(entry => entry !== null);
+      const latest = closes.sort((a, b) => b.closeAt - a.closeAt)[0];
+      if (!latest) throw new Error("no valid traded candle at the required boundary");
+      return [asset, latest] as const;
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw new Error(`${asset}/USDT ${errorMessage(error)}`, { cause: error });
+    }
+  }));
+  return {
+    boundary, venue, quote: "USDT", method,
+    prices: Object.fromEntries(entries.map(([asset, row]) => [asset, row.price])) as Record<Asset, bigint>,
+    observedAt: Object.fromEntries(entries.map(([asset, row]) => [asset, row.closeAt])) as Record<Asset, number>,
+  };
+}
+
+export function isPublishedBoundary(boundary: number, now = Date.now()) {
+  return Number.isSafeInteger(boundary) && boundary >= CANDLE_MS
+    && boundary % CANDLE_MS === 0 && boundary + CANDLE_PUBLICATION_MS <= now;
+}
+
+export async function fetchBoundaryPrices(
+  boundary: number, signal?: AbortSignal, venue?: SettlementVenue
+): Promise<BoundaryPrices> {
+  if (!isPublishedBoundary(boundary)) throw new Error("Waiting for the previous UTC minute candle to close and publish.");
+  const errors: string[] = [];
+  for (const source of venue ? [venue] : settlementVenues) {
+    for (const host of candleHosts[source]) {
+      try {
+        return await boundaryFrom(source, host, boundary, signal);
+      } catch (error) {
+        signal?.throwIfAborted();
+        errors.push(`${source} (${new URL(host).hostname}): ${errorMessage(error)}`);
+      }
+    }
   }
-  try {
-    return await boundaryFrom(BINANCE, boundary, signal);
-  } catch {
-    signal?.throwIfAborted();
-    return boundaryFrom(BINANCE_MIRROR, boundary, signal);
-  }
+  throw new Error(errors.join(" · "));
 }

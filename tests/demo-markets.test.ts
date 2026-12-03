@@ -107,8 +107,8 @@ test('boundary validation rejects incomplete or mistimed exchange candles and re
   assert.equal(evidence.quote, 'USDT');
   assert.equal(evidence.prices.SOL, 123_456_789n);
   invalid = true;
-  await assert.rejects(fetchBoundaryPrices(boundary), /Invalid boundary candle/);
-  await assert.rejects(fetchBoundaryPrices(boundary + 1), /UTC minute boundary/);
+  await assert.rejects(fetchBoundaryPrices(boundary, undefined, "Binance spot"), /no valid traded candle/);
+  await assert.rejects(fetchBoundaryPrices(boundary + 1), /UTC minute candle/);
 });
 
 test('indicative feed expires when even one asset becomes stale', () => {
@@ -116,4 +116,94 @@ test('indicative feed expires when even one asset becomes stale', () => {
     observedAt: { SOL: now, BTC: now, ETH: now, BNB: now - 30_000 } };
   assert.equal(livePricesFresh(quote, now + 30_000), true);
   assert.equal(livePricesFresh(quote, now + 30_001), false);
+});
+
+test('a regional denial switches only an unopened snapshot to Binance.US', async ({ mock }) => {
+  const boundary = Date.UTC(2025, 10, 1, 12);
+  const freshness = 120_000;
+  let failUS = false;
+  const hosts: string[] = [];
+  mock.method(globalThis, 'fetch', async (input: string) => {
+    const url = new URL(input);
+    hosts.push(url.hostname);
+    if (url.hostname !== 'api.binance.us') return new Response('', { status: 451 });
+    if (failUS) return new Response('', { status: 503 });
+    assert.equal(url.searchParams.get('startTime'), String(boundary - 180_000));
+    assert.equal(url.searchParams.get('limit'), '3');
+    const traded = boundary - freshness;
+    const empty = boundary - 60_000;
+    return Response.json([
+      [traded, '', '', '', '123.45', '1', traded + 59_999, '1', 2],
+      [empty, '', '', '', '999', '0', boundary - 1, '0', 0],
+    ]);
+  });
+  const selected = await fetchBoundaryPrices(boundary);
+  assert.equal(selected.venue, 'Binance.US spot');
+  assert.equal(selected.method, 'last-traded-minute-close-within-three-minutes');
+  assert.equal(selected.observedAt?.BNB, boundary - 60_001);
+  assert.equal(selected.prices.BNB, 12_345_000_000n);
+  failUS = true;
+  hosts.length = 0;
+  await assert.rejects(fetchBoundaryPrices(boundary, undefined, selected.venue), /HTTP 503/);
+  assert.deepEqual(new Set(hosts), new Set(['api.binance.us']));
+});
+
+test('a market never settles with a different exchange, quote, or observation method', () => {
+  let ledger = applyMarketEvidence(ensureMarkets(emptyDemoLedger(), now), window.id, opening, null, now);
+  ledger = placeDemoTrade(ledger, window.id, 0, 1_000n, [1, 0, 0, 0], 'SOL', now);
+  const observedAt = Object.fromEntries(ASSETS.map(asset => [asset, window.endsAt - 1])) as Record<Asset, number>;
+  const wrongClose = { ...closing, venue: 'Binance.US spot', observedAt,
+    method: 'last-traded-minute-close-within-three-minutes' } as const;
+  assert.equal(applyMarketEvidence(ledger, window.id, null, wrongClose, window.endsAt), ledger);
+  const wrongQuote = { ...closing, quote: 'USD' } as unknown as BoundaryPrices;
+  assert.equal(applyMarketEvidence(ledger, window.id, null, wrongQuote, window.endsAt), ledger);
+  const wrongMethod = { ...closing, observedAt, method: wrongClose.method };
+  assert.equal(applyMarketEvidence(ledger, window.id, null, wrongMethod, window.endsAt), ledger);
+  const voided = applyMarketEvidence(ledger, window.id, null, wrongClose, window.endsAt + SETTLEMENT_GRACE_MS);
+  assert.equal(voided.markets[window.id].resolution?.kind, 'void');
+  assert.equal(voided.balance, 100_000n);
+});
+
+test('rate limiting honors Retry-After and suppresses further calls to the host', async ({ mock }) => {
+  const boundary = Date.UTC(2025, 10, 2);
+  const requests = mock.method(globalThis, 'fetch', async () =>
+    new Response('', { status: 429, headers: { 'Retry-After': '60' } }));
+  await assert.rejects(fetchBoundaryPrices(boundary, undefined, 'Binance.US spot'), /HTTP 429/);
+  const initial = requests.mock.callCount();
+  await assert.rejects(fetchBoundaryPrices(boundary, undefined, 'Binance.US spot'), /waiting before retrying/);
+  assert.equal(requests.mock.callCount(), initial);
+});
+
+test('local adapter serves exact candles on the browser origin and coalesces duplicate requests', async ({ mock }) => {
+  const [{ createServer }, { demoPriceAdapter }] = await Promise.all([
+    import('vite'), import('../tools/dev-price-adapter.ts'),
+  ]);
+  const server = await createServer({ configFile: false, plugins: [demoPriceAdapter()], server: { middlewareMode: true, ws: false } });
+  const { createServer: httpServer } = await import('node:http');
+  const listener = httpServer(server.middlewares);
+  const boundary = Date.UTC(2025, 10, 3);
+  const localFetch = globalThis.fetch;
+  const upstream = mock.method(globalThis, 'fetch', async () =>
+    Response.json([[boundary - 60_000, '', '', '', '456.78', '1', boundary - 1, '1', 3]]));
+  try {
+    await new Promise<void>(resolve => listener.listen(0, '127.0.0.1', resolve));
+    const address = listener.address();
+    assert.ok(address && typeof address === 'object');
+    const base = `http://127.0.0.1:${address.port}/api/demo-candles?at=${boundary}`;
+    const rejected = await localFetch(base + '&venue=invalid');
+    assert.equal(rejected.status, 400);
+    assert.equal(upstream.mock.callCount(), 0);
+
+    const pinned = base + '&venue=Binance%20spot';
+    const responses = await Promise.all([localFetch(pinned), localFetch(pinned)]);
+    assert.deepEqual(responses.map(response => response.status), [200, 200]);
+    const [a, b] = await Promise.all(responses.map(response => response.json()));
+    assert.deepEqual(a, b);
+    assert.equal(a.prices.BNB, '45678000000');
+    assert.equal(a.observedAt.BNB, boundary - 1);
+    assert.equal(upstream.mock.callCount(), 4);
+  } finally {
+    await new Promise<void>(resolve => listener.close(() => resolve()));
+    await server.close();
+  }
 });

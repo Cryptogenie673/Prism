@@ -26,7 +26,7 @@ function App() {
   const [placing, setPlacing] = useState(false);
   const inFlight = useRef(false);
 
-  const { ledger, now, storageError, live, liveUnavailable, buy } = useDemoMarkets(page === 'markets');
+  const { ledger, now, storageError, feedErrors, live, liveUnavailable, buy } = useDemoMarkets(page === 'markets', timeframe);
   const next = marketFor(timeframe, now);
   const market = ledger?.markets[next.id] ?? next;
   const { q, history } = market;
@@ -36,7 +36,8 @@ function App() {
   const past = Object.values(ledger?.markets ?? {}).filter(entry =>
     entry.timeframe === timeframe && entry.endsAt <= now)
     .sort((a, b) => b.endsAt - a.endsAt).slice(0, 3);
-  const comparable = live?.source === 'Binance' && live.quote === market.open?.quote;
+  const comparable = market.open && live && live.quote === market.open.quote && `${live.source} spot` === market.open.venue;
+  const openingIssue = !market.open ? feedErrors[market.id] : undefined;
 
   let budget = 0n;
   let amountError = '';
@@ -161,12 +162,16 @@ function App() {
                 })}
               </nav>
               <p className="market-clock">
-                <span className="market-status">{tradingOpen ? 'Open market' : 'Waiting for opening prices'}</span>
+                <span className="market-status">{tradingOpen ? 'Open market' : openingIssue ? 'Opening prices unavailable' : 'Waiting for opening prices'}</span>
                 <span>Closes in <strong data-testid="market-countdown">{countdown(market.endsAt, now)}</strong></span>
                 <time dateTime={new Date(market.endsAt).toISOString()}>
                   {new Date(market.endsAt).toISOString().slice(0, 16).replace('T', ' ')} UTC
                 </time>
               </p>
+              {openingIssue && <details>
+                <summary>Why is trading paused?</summary>
+                <p>Waiting for a complete, timestamped opening snapshot. Retrying automatically. {openingIssue}</p>
+              </details>}
               {storageError && <p role="alert">{storageError}</p>}
             </div>
 
@@ -237,7 +242,7 @@ function App() {
                   <p className="muted-note">{live ? `Live · ${live.source} · ${live.quote}`
                     : liveUnavailable ? 'Live prices unavailable' : 'Loading live prices…'}</p>
                   <table className="market-price-table">
-                    <thead><tr><th>Asset</th><th>Open (USDT)</th><th>Current{live ? ` (${live.quote})` : ''}</th><th>Return</th></tr></thead>
+                    <thead><tr><th>Asset</th><th>Open{market.open ? ` (${market.open.quote})` : ''}</th><th>Current{live ? ` (${live.quote})` : ''}</th><th>Return</th></tr></thead>
                     <tbody>{ASSETS.map(asset => {
                       const open = market.open ? Number(market.open.prices[asset]) / 1e8 : null;
                       const current = live?.prices[asset];
@@ -246,7 +251,9 @@ function App() {
                         ? (current / open - 1) * 100 : null;
                       return <tr key={asset}>
                         <th scope="row">{asset}</th>
-                        <td>{open !== null ? priceLabel.format(open) : '—'}</td>
+                        <td title={market.open ? new Date(market.open.observedAt?.[asset] ?? market.open.boundary - 1).toISOString() : undefined}>
+                          {open !== null ? priceLabel.format(open) : '—'}
+                        </td>
                         <td title={live ? new Date(live.observedAt[asset]).toISOString() : undefined}>
                           {current !== undefined ? priceLabel.format(current) : '—'}
                         </td>
@@ -254,7 +261,13 @@ function App() {
                       </tr>;
                     })}</tbody>
                   </table>
-                  <p className="muted-note">Settlement uses Binance spot USDT candles at the UTC boundaries.</p>
+                  <p className="muted-note">{market.open ? `Settlement: ${market.open.venue} · ${market.open.quote}. ${market.open.venue === 'Binance.US spot'
+                    ? 'Last traded minute close within three minutes of each UTC boundary.'
+                    : 'Previous minute close at each UTC boundary.'}`
+                    : 'Settlement locks the exchange and observation rule when the market opens.'}</p>
+                  {market.open && live && !comparable && <p className="muted-note">
+                    Return is unavailable while live prices come from a different source or quote currency.
+                  </p>}
                 </section>
 
                 <div className="outcomes-card">

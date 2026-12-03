@@ -12,11 +12,21 @@ export const timeframeIds = Object.keys(TIMEFRAMES) as Timeframe[];
 export const SETTLEMENT_GRACE_MS = 2 * 60_000;
 export const CANDLE_MS = 60_000;
 
+export const settlementVenues = ['Binance spot', 'Binance.US spot'] as const;
+export type SettlementVenue = typeof settlementVenues[number];
+export const venueRules = {
+  'Binance spot': { method: 'previous-minute-close', minutes: 1 },
+  'Binance.US spot': { method: 'last-traded-minute-close-within-three-minutes', minutes: 3 },
+} as const;
+
 export interface BoundaryPrices {
   boundary: number;
-  venue: 'Binance spot';
+  venue: SettlementVenue;
   quote: 'USDT';
   prices: Record<Asset, bigint>;
+  // Phase 3 persisted Binance global snapshots before these fields were explicit.
+  method?: typeof venueRules[SettlementVenue]['method'];
+  observedAt?: Record<Asset, number>;
 }
 
 type Resolution =
@@ -94,9 +104,20 @@ export function placeDemoTrade(
   };
 }
 
-function atBoundary(snapshot: BoundaryPrices | null, boundary: number): snapshot is BoundaryPrices {
-  return snapshot !== null && snapshot.boundary === boundary && snapshot.venue === 'Binance spot'
-    && snapshot.quote === 'USDT' && ASSETS.every(asset => typeof snapshot.prices[asset] === 'bigint' && snapshot.prices[asset] > 0n);
+export function atBoundary(snapshot: BoundaryPrices | null, boundary: number): snapshot is BoundaryPrices {
+  if (!snapshot || snapshot.boundary !== boundary || snapshot.quote !== 'USDT'
+    || !settlementVenues.includes(snapshot.venue)) return false;
+  const rule = venueRules[snapshot.venue];
+  const legacy = snapshot.venue === 'Binance spot' && snapshot.method === undefined && snapshot.observedAt === undefined;
+  if (!legacy && (snapshot.method !== rule.method || !snapshot.observedAt)) return false;
+  return ASSETS.every(asset => {
+    const price = snapshot.prices?.[asset];
+    const time = snapshot.observedAt?.[asset];
+    return typeof price === 'bigint' && price > 0n && (legacy || (
+      typeof time === 'number' && Number.isSafeInteger(time) && time >= boundary - rule.minutes * CANDLE_MS
+      && time < boundary && (time + 1) % CANDLE_MS === 0
+    ));
+  });
 }
 
 export function highestReturn(open: BoundaryPrices, close: BoundaryPrices): Asset | null {
@@ -132,7 +153,7 @@ export function applyMarketEvidence(
   const open = market.open ?? (atBoundary(opening, market.startsAt) ? opening : null);
   let resolution: Resolution | null = null;
   if (now >= market.endsAt) {
-    if (open && atBoundary(closing, market.endsAt)) {
+    if (open && atBoundary(closing, market.endsAt) && open.venue === closing.venue && open.quote === closing.quote) {
       const winner = highestReturn(open, closing);
       resolution = winner
         ? { kind: 'winner', winner, close: closing, at: now }

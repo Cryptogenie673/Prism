@@ -1,3 +1,4 @@
+import react from '@vitejs/plugin-react';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -100,7 +101,9 @@ async function startFrontend(env = {}) {
     VITE_FUNDED_LOCAL_RPC: '', VITE_FUNDED_LOCAL_GENESIS: '', VITE_FUNDED_LOCAL_PROGRAM_SHA256: '', ...env
   };
   const server = await createFrontendServer({
+    configFile: false,
     root: fileURLToPath(root),
+    plugins: [react()],
     cacheDir: join(directory, 'vite-' + port),
     define: Object.fromEntries(Object.entries(config).map(([name, value]) => ['import.meta.env.' + name, JSON.stringify(value)])),
     server: { host: '127.0.0.1', port, strictPort: true }
@@ -218,13 +221,13 @@ async function screenshot(page, filename) {
 }
 
 async function mockBoundaryCandles(page, ticks = () => '100.00000000') {
-  await page.route(/^https:\/\/(data-api\.binance\.vision|api\.binance\.com)\/api\/v3\/klines\?/, async route => {
+  await page.route(/^https:\/\/(data-api\.binance\.vision|api\.binance\.com|api\.binance\.us)\/api\/v3\/klines\?/, async route => {
     const url = new URL(route.request().url());
     const boundary = Number(url.searchParams.get('endTime')) + 1;
     const asset = url.searchParams.get('symbol').replace('USDT', '');
-    const price = ticks(boundary, asset);
+    const price = ticks(boundary, asset, url.hostname);
     const headers = { 'access-control-allow-origin': '*' };
-    if (price === null) await route.fulfill({ status: 503, headers });
+    if (price === null || typeof price === 'number') await route.fulfill({ status: price ?? 503, headers });
     else await route.fulfill({ headers, json: [[boundary - 60_000, '', '', '', price, '1', boundary - 1, '1', 1]] });
   });
 }
@@ -333,13 +336,19 @@ test('mobile demo carries the traded book into Analysis with a complete fallback
 
 test('timed demo rolls to a new book, settles trades, refunds an outage and persists across tabs', async () => {
   const original = Date.UTC(2026, 7, 8, 12, 4, 20);
+  const firstOpen = Date.UTC(2026, 7, 8, 12, 0);
   const firstClose = Date.UTC(2026, 7, 8, 12, 5);
   const unavailable = Date.UTC(2026, 7, 8, 12, 15);
   const context = await browser.newContext();
   const page = await context.newPage();
-  const price = (boundary, asset) => {
+  const price = (boundary, asset, host) => {
+    const us = host === 'api.binance.us';
+    if (boundary === firstOpen && !us) return 451;
     if (boundary === unavailable) return null;
-    if (boundary === firstClose) return asset === 'SOL' ? '96.00000000' : '90.00000000';
+    if (boundary === firstClose) {
+      const winner = us ? 'SOL' : 'ETH';
+      return asset === winner ? '96.00000000' : '90.00000000';
+    }
     return '100.00000000';
   };
   try {
@@ -351,6 +360,7 @@ test('timed demo rolls to a new book, settles trades, refunds an outage and pers
       await timeframes.getByRole('button', { name: label, exact: true }).waitFor();
     }
     await page.getByText('Open market', { exact: true }).waitFor();
+    await page.getByText('Settlement: Binance.US spot', { exact: false }).waitFor();
     const before = await page.getByTestId('market-countdown').innerText();
     await page.clock.fastForward(2_000);
     assert.notEqual(await page.getByTestId('market-countdown').innerText(), before);
@@ -394,7 +404,9 @@ test('timed demo rolls to a new book, settles trades, refunds an outage and pers
     await page.locator('.wallet-display').getByText('1015.11 credits', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Markets', exact: true }).click();
     await page.getByRole('button', { name: '15 minutes', exact: true }).click();
-    await page.getByText('Waiting for opening prices', { exact: true }).waitFor();
+    await page.getByText('Opening prices unavailable', { exact: true }).waitFor();
+    await page.getByText('Why is trading paused?', { exact: true }).click();
+    await page.getByText('Retrying automatically.', { exact: false }).waitFor();
     await page.locator('.selection-button').filter({ hasText: 'SOL' }).click();
     assert.equal(await page.getByRole('button', { name: 'Buy prediction' }).isEnabled(), false);
   } catch (error) {

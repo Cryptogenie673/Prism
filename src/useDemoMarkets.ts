@@ -1,19 +1,24 @@
 import { useEffect, useState } from 'react';
-import { ASSETS } from './assets.ts';
-import { applyMarketEvidence, ensureMarkets, placeDemoTrade, type BoundaryPrices, type DemoLedger } from './demoMarkets.ts';
+import {
+  applyMarketEvidence, ensureMarkets, marketFor, placeDemoTrade,
+  type BoundaryPrices, type DemoLedger, type SettlementVenue, type Timeframe,
+} from './demoMarkets.ts';
 import { demoChannel, demoTransaction } from './demoStore.ts';
-import { fetchBoundaryPrices, fetchLivePrices, livePricesFresh, type LivePrices } from './priceFeeds.ts';
+import { fetchDemoBoundary, fetchDemoLive } from './demoPriceClient.ts';
+import { livePricesFresh, type LivePrices } from './priceFeeds.ts';
 
 function latestLedger(current: DemoLedger | null, next: DemoLedger) {
   return !current || next.revision > current.revision ? next : current;
 }
 
-export function useDemoMarkets(showLivePrices: boolean) {
+export function useDemoMarkets(showLivePrices: boolean, timeframe: Timeframe) {
   const [ledger, setLedger] = useState<DemoLedger | null>(null);
   const [now, setNow] = useState(Date.now);
   const [storageError, setStorageError] = useState('');
   const [lastLive, setLive] = useState<LivePrices | null>(null);
   const [liveError, setLiveError] = useState(false);
+  const [feedErrors, setFeedErrors] = useState<Record<string, string>>({});
+  const currentVenue = ledger?.markets[marketFor(timeframe, now).id]?.open?.venue;
 
   useEffect(() => {
     const tick = () => setNow(Date.now());
@@ -29,7 +34,7 @@ export function useDemoMarkets(showLivePrices: boolean) {
     const controller = new AbortController();
     const { signal } = controller;
     const channel = typeof BroadcastChannel === 'function' ? demoChannel() : null;
-    const cached = new Map<number, BoundaryPrices>();
+    const cached = new Map<string, BoundaryPrices>();
     let timer: ReturnType<typeof setTimeout>;
 
     const publish = (next: DemoLedger) => {
@@ -53,33 +58,43 @@ export function useDemoMarkets(showLivePrices: boolean) {
 
         const pending = Object.values(current.markets).filter(market =>
           !market.resolution && (!market.open || checkedAt >= market.endsAt));
-        const requests = new Map<number, Promise<BoundaryPrices | null>>();
-        function boundary(time: number) {
-          const saved = cached.get(time);
-          if (saved) return Promise.resolve(saved);
-          const existing = requests.get(time);
+        type Evidence = { snapshot: BoundaryPrices; issue?: never } | { snapshot: null; issue: string };
+        const requests = new Map<string, Promise<Evidence>>();
+        function boundary(time: number, venue?: SettlementVenue): Promise<Evidence> {
+          const key = `${time}:${venue ?? "auto"}`;
+          const saved = cached.get(key);
+          if (saved) return Promise.resolve({ snapshot: saved });
+          const existing = requests.get(key);
           if (existing) return existing;
-          const next = fetchBoundaryPrices(time, signal).then(snapshot => {
-            cached.set(time, snapshot);
-            return snapshot;
-          }).catch(() => null);
-          requests.set(time, next);
+          const next = fetchDemoBoundary(time, signal, venue).then(snapshot => {
+            cached.set(key, snapshot);
+            cached.set(`${time}:${snapshot.venue}`, snapshot);
+            return { snapshot };
+          }).catch(error => ({ snapshot: null, issue: error instanceof Error ? error.message : "Exchange data unavailable." }));
+          requests.set(key, next);
           return next;
         }
 
+        const errors: Record<string, string> = {};
         await Promise.all(pending.map(async market => {
-          const [opening, closing] = await Promise.all([
-            market.open ?? boundary(market.startsAt),
-            checkedAt >= market.endsAt ? boundary(market.endsAt) : null,
-          ]);
+          const opening: Evidence = market.open ? { snapshot: market.open } : await boundary(market.startsAt);
+          // Once opening evidence exists, only the same venue can supply the close.
+          const closing = opening.snapshot && checkedAt >= market.endsAt
+            ? await boundary(market.endsAt, opening.snapshot.venue)
+            : null;
           if (signal.aborted) return;
           const next = await demoTransaction(stored =>
-            applyMarketEvidence(stored, market.id, opening, closing, checkedAt));
+            applyMarketEvidence(stored, market.id, opening.snapshot, closing?.snapshot ?? null, checkedAt));
+          if (!next.markets[market.id].resolution) {
+            const issue = opening.issue ?? closing?.issue;
+            if (issue) errors[market.id] = issue;
+          }
           publish(next);
           if (next.revision > current.revision && !signal.aborted) channel?.postMessage(null);
         }));
-        for (const time of cached.keys()) {
-          if (time < checkedAt - 2 * 86_400_000) cached.delete(time);
+        if (!signal.aborted) setFeedErrors(errors);
+        for (const [key, snapshot] of cached) {
+          if (snapshot.boundary < checkedAt - 2 * 86_400_000) cached.delete(key);
         }
       } catch {
         if (!signal.aborted) setStorageError('Could not save the demo ledger. Predictions are paused.');
@@ -103,7 +118,7 @@ export function useDemoMarkets(showLivePrices: boolean) {
 
     async function poll() {
       try {
-        const snapshot = await fetchLivePrices(ASSETS, controller.signal);
+        const snapshot = await fetchDemoLive(controller.signal, currentVenue);
         if (!controller.signal.aborted) {
           setLive(snapshot);
           setLiveError(false);
@@ -120,7 +135,7 @@ export function useDemoMarkets(showLivePrices: boolean) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [showLivePrices]);
+  }, [showLivePrices, currentVenue]);
 
   async function buy(id: string, tradeCount: number, budget: bigint, weights: number[], prediction: string) {
     const next = await demoTransaction(current => placeDemoTrade(
@@ -135,5 +150,5 @@ export function useDemoMarkets(showLivePrices: boolean) {
   }
 
   const live = !liveError && lastLive && livePricesFresh(lastLive, now) ? lastLive : null;
-  return { ledger, now, storageError, live, liveUnavailable: !live && (liveError || lastLive !== null), buy };
+  return { ledger, now, storageError, feedErrors, live, liveUnavailable: !live && (liveError || lastLive !== null), buy };
 }
