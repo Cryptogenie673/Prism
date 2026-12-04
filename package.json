@@ -13,7 +13,8 @@
     "test:funded-browser": "node --experimental-strip-types --test tests/funded-browser.test.mjs",
     "test:live-prices": "node tools/check-demo-prices.ts",
     "diagnose:prices": "node tools/diagnose-price-network.ts",
-    "devnet:program-hash": "node --experimental-strip-types tools/program-hash.ts"
+    "devnet:program-hash": "node --experimental-strip-types tools/program-hash.ts",
+    "devnet:smoke": "node --experimental-strip-types tools/devnet-smoke.ts"
   },
   "dependencies": {
     "@solana/wallet-adapter-base": "^0.9.28",

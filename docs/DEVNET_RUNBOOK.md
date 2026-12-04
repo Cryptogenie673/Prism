@@ -7,7 +7,7 @@ These instructions describe a future owner-approved Devnet rollout. The Phase 4 
 | Field | Observation |
 | --- | --- |
 | Genesis hash | EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG |
-| Upgradeable program | DbwKD8vtJVK1U6B4SSx6SP3tDWgVf2WBpQR7MMMA6FUo |
+| Upgradeable program | 8Umy3kuE2HZsA699gLbfTZzowb3D9Z6u7Rk8Xrd3T5Jc |
 | ProgramData PDA | 8BAGpenDEbv111j56Kbos1zHC2eun7AuKtXFJTCTk2fx |
 | Program read | Slot 528987211 |
 | Last program deployment | Slot 528541714 |
@@ -34,7 +34,7 @@ No Solana wallet extension was installed and the managed environment excluded wa
    printf 'Rehearsal directory: %s\n' "$rehearsal_dir"
    solana-test-validator --ledger "$rehearsal_dir/ledger" --bind-address 127.0.0.1 \
      --rpc-port 8899 --gossip-port 8901 --faucet-port 9900 \
-     --bpf-program DbwKD8vtJVK1U6B4SSx6SP3tDWgVf2WBpQR7MMMA6FUo target/deploy/fuzzy_markets.so
+     --bpf-program 8Umy3kuE2HZsA699gLbfTZzowb3D9Z6u7Rk8Xrd3T5Jc target/deploy/fuzzy_markets.so
    ```
 
 2. In another terminal set `rehearsal_dir` to the printed directory. Fund the throwaway wallet addresses from the local faucet. Configure the same custom RPC in the wallet. Import only the generated throwaway keys through the wallet's local import flow using its supported format. Confirm the imported public addresses match the CLI and the selected network shows the local test balance.

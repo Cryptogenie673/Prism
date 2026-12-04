@@ -2,7 +2,7 @@
 
 Funded mode is **off by default**. It only runs on the strict local validator unless a deployment explicitly pins devnet.
 Devnet SOL has no value. Never point these settings at mainnet; the app refuses any genesis hash that is not devnet's.
-The former program ID 83xZCXAXJKtXsXgqDu3cfFxBnNr9tg1SGJDfCHFsftkq was replaced by DbwKD8vtJVK1U6B4SSx6SP3tDWgVf2WBpQR7MMMA6FUo; do not use the old address.
+The former program ID 83xZCXAXJKtXsXgqDu3cfFxBnNr9tg1SGJDfCHFsftkq was replaced by 8Umy3kuE2HZsA699gLbfTZzowb3D9Z6u7Rk8Xrd3T5Jc; do not use the old address.
 
 ## What is checked in the browser before any transaction
 - The RPC genesis hash equals the pinned devnet genesis hash.
@@ -14,7 +14,7 @@ The former program ID 83xZCXAXJKtXsXgqDu3cfFxBnNr9tg1SGJDfCHFsftkq was replaced 
 1. `anchor build` (regenerates the IDL; commit `src/fuzzy_markets.json` if it changed).
 2. Get several devnet SOL (program rent plus a temporary upload buffer). The public faucet is rate limited; retry or use another faucet.
 3. `anchor deploy --provider.cluster devnet`
-4. `solana program show DbwKD8vtJVK1U6B4SSx6SP3tDWgVf2WBpQR7MMMA6FUo --url devnet` and copy the **Authority** line.
+4. `solana program show 8Umy3kuE2HZsA699gLbfTZzowb3D9Z6u7Rk8Xrd3T5Jc --url devnet` and copy the **Authority** line.
 5. `solana genesis-hash --url devnet`
 6. `npm run devnet:program-hash` prints the hash and the exact environment block.
 7. Set in the hosting environment, then rebuild the site:

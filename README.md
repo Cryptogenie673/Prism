@@ -5,7 +5,7 @@ A four-outcome (SOL, ETH, BNB, BTC) confidence-weighted LMSR prediction market o
 ## Deployment and chain identity
 
 - Network: **Devnet only.** Frontend defaults to `clusterApiUrl('devnet')`; set `VITE_DEVNET_RPC` to a dedicated free-tier RPC so demo traffic does not depend on the rate-limited public endpoint.
-- Program ID (IDL address): `DbwKD8vtJVK1U6B4SSx6SP3tDWgVf2WBpQR7MMMA6FUo` (upgradeable, owned by BPFLoaderUpgradeable).
+- Program ID (IDL address): `8Umy3kuE2HZsA699gLbfTZzowb3D9Z6u7Rk8Xrd3T5Jc` (upgradeable, owned by BPFLoaderUpgradeable).
 - Upgrade authority: `Cth38YNaxab4e1ozgqch8yPvjTssFVD6YhfLMrB93ddV`.
 
 Build and deploy (Devnet only):
@@ -14,7 +14,7 @@ Build and deploy (Devnet only):
 npm ci
 cargo build-sbf --manifest-path programs/fuzzy-markets/Cargo.toml
 solana program deploy --url https://api.devnet.solana.com \
-  --program-id DbwKD8vtJVK1U6B4SSx6SP3tDWgVf2WBpQR7MMMA6FUo \
+  --program-id 8Umy3kuE2HZsA699gLbfTZzowb3D9Z6u7Rk8Xrd3T5Jc \
   target/deploy/fuzzy_markets.so
 ```
 

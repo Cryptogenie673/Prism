@@ -7,7 +7,7 @@ resolution = true
 skip-lint = false
 
 [programs.devnet]
-fuzzy_markets = "DbwKD8vtJVK1U6B4SSx6SP3tDWgVf2WBpQR7MMMA6FUo"
+fuzzy_markets = "8Umy3kuE2HZsA699gLbfTZzowb3D9Z6u7Rk8Xrd3T5Jc"
 
 [registry]
 url = "https://api.apr.dev"

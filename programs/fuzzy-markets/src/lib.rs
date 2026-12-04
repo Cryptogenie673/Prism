@@ -3,7 +3,7 @@ use anchor_lang::prelude::*;
 pub mod funded;
 use funded::*;
 
-declare_id!("DbwKD8vtJVK1U6B4SSx6SP3tDWgVf2WBpQR7MMMA6FUo");
+declare_id!("8Umy3kuE2HZsA699gLbfTZzowb3D9Z6u7Rk8Xrd3T5Jc");
 
 #[program]
 pub mod fuzzy_markets {
