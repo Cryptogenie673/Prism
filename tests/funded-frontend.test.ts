@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import {
   entitlement, formatSol, localConfig, marketActions, minimumSeed, parseSol, parseUnsigned,
   payout, fundedProbabilities, findFundedBudgetQuote, maxFundedQuantity, selectionWeights,
-  spendableRpcLamports, MAX_U64, type MarketState
+  spendableRpcLamports, maxCharge, devnetConfig, trimTrailingZeros, MAX_U64, type MarketState
 } from '../src/funded/model.ts';
 
 const genesis = 'Abcdefghijkmnopqrstuvwxyz123456789';
@@ -73,12 +73,13 @@ test('wire encoding follows generated instruction and account discriminators', a
   const { PublicKey } = await import('@solana/web3.js');
   const encoded = encodeInstruction('buy_funded_position', {
     selection: { weights: [10_000, 6_000, 0, 0], quantity: 2n },
-    max_cost_lamports: 90_000_000n, expected_sequence: 7n, expires_at_slot: 111n
+    max_cost_lamports: 90_000_000n, expires_at_slot: 111n
   });
   assert.deepEqual([...encoded.slice(0, 8)], idl.instructions.find(i => i.name === 'buy_funded_position')?.discriminator);
   assert.equal(encoded.readUInt16LE(10), 6_000);
   assert.equal(BigInt(encoded.readBigUInt64LE(16).toString()), 2n);
-  assert.equal(BigInt(encoded.readBigUInt64LE(40).toString()), 111n);
+  assert.equal(BigInt(encoded.readBigUInt64LE(32).toString()), 111n);
+  assert.equal(encoded.length, 40, 'buy carries no sequence number any more');
   const wallet = new PublicKey(idl.address);
   const positionInfo = { market: wallet, trader: wallet, exposures: [20_000n, 12_000n, 0n, 0n], paid_lamports: 90_000_000n, claimed: true };
   const data = encodeAccount('FundedPosition', positionInfo);
@@ -113,4 +114,61 @@ test('funded sizing discards a changed sequence or superseded request', async ()
     controller.abort();
     return { cost: quantity, sequence: 3n };
   }, controller.signal), { name: 'AbortError' });
+});
+
+test('the IDL has no free legacy instructions, no sequence argument, and stable error codes', async () => {
+  const { readFileSync } = await import('node:fs');
+  const generated = JSON.parse(readFileSync(new URL('../src/fuzzy_markets.json', import.meta.url), 'utf8'));
+  const names = generated.instructions.map((item: { name: string }) => item.name);
+  for (const removed of ['create_market', 'record_prediction', 'resolve_market']) assert.ok(!names.includes(removed), removed);
+  assert.ok(names.includes('buy_funded_position'));
+  const buy = generated.instructions.find((item: { name: string }) => item.name === 'buy_funded_position');
+  assert.deepEqual(buy.args.map((arg: { name: string }) => arg.name), ['selection', 'max_cost_lamports', 'expires_at_slot']);
+  const code = (name: string) => generated.errors.find((item: { name: string }) => item.name === name)?.code;
+  // Existing error codes must not move; the new one is appended.
+  assert.equal(code('ExposureLimit'), 6100);
+  assert.equal(code('StaleQuote'), 6105);
+  assert.equal(code('SlippageExceeded'), 6106);
+  assert.equal(code('TradingWindowTooLong'), 6115);
+  assert.equal(code('SponsorCannotTrade'), 6116);
+});
+
+test('the maximum charge allows a 2% price move and never exceeds u64', () => {
+  assert.equal(maxCharge(0n), 0n);
+  for (const cost of [1n, 7n, 95_348_977n, 1_400_000_000n, MAX_U64 / 2n]) {
+    const cap = maxCharge(cost);
+    assert.ok(cap > cost, 'always leaves room, even for tiny costs');
+    assert.ok(cap * 10_000n >= cost * 10_200n, 'at least 2%');
+    assert.ok(cap * 10_000n < cost * 10_200n + 10_000n, 'at most 2% plus one unit of rounding');
+  }
+  assert.equal(maxCharge(MAX_U64), MAX_U64);
+  assert.throws(() => maxCharge(-1n));
+});
+
+test('devnet funded mode is opt-in and must be pinned to devnet, https, a program hash and an upgrade authority', () => {
+  const devnetGenesis = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1abcdefghijk';
+  const authority = 'Abcdefghijkmnopqrstuvwxyz123456789';
+  const rpc = 'https://devnet.rpc.example.com/?api-key=secret';
+  const ok = devnetConfig(rpc, devnetGenesis, hash.toUpperCase(), authority);
+  assert.deepEqual(ok, { network: 'devnet', endpoint: rpc, genesis: devnetGenesis, programSha256: hash, upgradeAuthority: authority });
+  assert.ok(devnetConfig('https://api.devnet.solana.com', devnetGenesis, hash, authority));
+  const bad = (...args: Array<string | undefined>) => devnetConfig(...(args as [string?, string?, string?, string?]));
+  for (const endpoint of ['http://devnet.rpc.example.com', 'https://user:pass@rpc.example.com', 'https://rpc.example.com/#frag', 'not a url', ''])
+    assert.equal(bad(endpoint, devnetGenesis, hash, authority), null, endpoint);
+  // Mainnet, testnet and any non-devnet genesis are refused, as is a local validator genesis.
+  for (const wrong of ['5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpabcdefghijk', '4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zabcdefghijk', genesis])
+    assert.equal(bad(rpc, wrong, hash, authority), null, wrong);
+  assert.equal(bad(rpc, devnetGenesis, 'abc', authority), null);
+  assert.equal(bad(rpc, devnetGenesis, hash, undefined), null);
+  assert.equal(bad(rpc, devnetGenesis, hash, 'not-base58-0OIl'), null);
+  assert.equal(bad(undefined, devnetGenesis, hash, authority), null);
+  // The strict local mode is unchanged: a public devnet RPC is still refused there.
+  assert.equal(localConfig('localhost', rpc, devnetGenesis, hash), null);
+});
+
+test('trailing zero padding is ignored when hashing a deployed program', () => {
+  assert.deepEqual([...trimTrailingZeros(Uint8Array.of(1, 2, 0, 0))], [1, 2]);
+  assert.deepEqual([...trimTrailingZeros(Uint8Array.of(1, 0, 2, 0))], [1, 0, 2]);
+  assert.deepEqual([...trimTrailingZeros(Uint8Array.of(0, 0))], []);
+  assert.deepEqual([...trimTrailingZeros(Uint8Array.of(7, 8))], [7, 8]);
 });

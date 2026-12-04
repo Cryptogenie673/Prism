@@ -9,7 +9,7 @@ import {
 } from './client.ts';
 import {
   entitlement, formatSol, marketActions, MAX_TRADING_SLOTS, MAX_U64, minimumSeed, parseSol, parseUnsigned,
-  payout, fundedProbabilities, RESOLUTION_WINDOW, selectionWeights, type LocalConfig
+  payout, fundedProbabilities, maxCharge, RESOLUTION_WINDOW, selectionWeights, type LocalConfig
 } from './model.ts';
 
 type Snapshot = Awaited<ReturnType<FundedClient['snapshot']>>;
@@ -26,6 +26,7 @@ export default function FundedApp({ config }: { config: LocalConfig | null }) {
       <h1>Funded markets</h1>
       <p>Funded transactions are disabled on this site. The existing Devnet program is not enabled for funded trading.</p>
       <p>The funded interface can be tested with an explicitly configured local validator and fixture SOL.</p>
+      <p>A deployment can enable funded mode on Solana devnet (test SOL with no real value) by pinning the devnet settings.</p>
     </div></main>;
 }
 
@@ -147,9 +148,9 @@ function FundedSession({ client, wallet }: { client: FundedClient; wallet: Walle
 
   return <main className="app-shell funded-shell">
     <div className="funded-header">
-      <div><h1>Funded markets</h1><p>Local validator · Fixture SOL</p></div>
+      <div><h1>Funded markets</h1><p>{client.config.network === 'devnet' ? 'Solana devnet · Test SOL, no real value' : 'Local validator · Fixture SOL'}</p></div>
       <div className="funded-wallet"><WalletMultiButton />
-        {snapshot?.balance != null && <small>Local wallet balance {snapshot.balanceIsLowerBound ? '≥ ' : ''}{formatSol(snapshot.balance)}</small>}
+        {snapshot?.balance != null && <small>{client.config.network === 'devnet' ? 'Devnet wallet balance' : 'Local wallet balance'} {snapshot.balanceIsLowerBound ? '≥ ' : ''}{formatSol(snapshot.balance)}</small>}
       </div>
     </div>
     <p className="funded-notice">Markets use trusted sponsor resolution. The program records the sponsor’s evidence hash and does not independently verify the outcome.</p>
@@ -311,9 +312,12 @@ function Purchase({ client, market, slot, wallet, balance, run, disabled }: {
   const current = result?.request === request ? result : null;
   const preview = current && 'preview' in current ? current.preview : null;
   const error = current && 'error' in current ? current.error : '';
+  // The screen still asks for a refresh when the market moves. The on-chain buy no longer rejects a moved market:
+  // if two people sign at the same moment, each is protected by the maximum charge instead of failing.
   const stale = preview !== null && (preview.quote.sequence !== market.sequence || slot > preview.quote.expires);
   const necessary = preview ? preview.quote.cost + preview.fee + preview.rent : 0n;
-  const insufficient = preview !== null && (balance === null || balance < necessary);
+  const worstCase = preview ? maxCharge(preview.quote.cost) + preview.fee + preview.rent : 0n;
+  const insufficient = preview !== null && (balance === null || balance < worstCase);
   const quoting = Boolean(wallet && amount.trim() && !current);
 
   const loadQuote = useEffectEvent(async (requestId: string, signal: AbortSignal) => {
@@ -327,8 +331,8 @@ function Purchase({ client, market, slot, wallet, balance, run, disabled }: {
       const selected = selectionWeights(percentages, market.outcomes.length);
       const { quote, selection } = await client.quoteBudget(market, wallet, selected, budget, signal);
       signal.throwIfAborted();
-      const { ixs, rent } = await client.buy(market, wallet, selection, quote, quote.cost);
-      const { fee } = await client.prepare(wallet, ixs, quote.cost + rent);
+      const { ixs, rent } = await client.buy(market, wallet, selection, quote, maxCharge(quote.cost));
+      const { fee } = await client.prepare(wallet, ixs, maxCharge(quote.cost) + rent);
       if (!signal.aborted) setResult({ request: requestId, preview: { quote, selection, budget, fee, rent } });
     } catch (problem) {
       if (!signal.aborted) setResult({ request: requestId, error: transactionError(problem) });
@@ -346,7 +350,7 @@ function Purchase({ client, market, slot, wallet, balance, run, disabled }: {
     void run(async signer => {
       const currentSlot = BigInt(await client.connection.getSlot());
       if (currentSlot > preview.quote.expires) throw new Error('Your quote expired. Get a new quote before buying.');
-      const cap = preview.quote.cost;
+      const cap = maxCharge(preview.quote.cost);
       const { ixs, rent } = await client.buy(market, signer, preview.selection, preview.quote, cap);
       return client.prepare(signer, ixs, cap + rent);
     });
@@ -385,7 +389,8 @@ function Purchase({ client, market, slot, wallet, balance, run, disabled }: {
     {stale && <p role="status">Quote is stale or expired. Refresh before buying.</p>}
     {preview && odds && !stale && <>
       <dl className="funded-stats">
-        <div><dt>Actual charge</dt><dd>{formatSol(preview.quote.cost)}</dd></div>
+        <div><dt>Quoted charge</dt><dd>{formatSol(preview.quote.cost)}</dd></div>
+        <div><dt>Most you can be charged (2% price-move allowance)</dt><dd>{formatSol(maxCharge(preview.quote.cost))}</dd></div>
         <div><dt>Whole shares</dt><dd>{preview.selection.quantity.toString()}</dd></div>
         {preview.budget > preview.quote.cost && <div><dt>Unspent (share precision or limit)</dt>
           <dd>{formatSol(preview.budget - preview.quote.cost)}</dd></div>}
@@ -401,8 +406,8 @@ function Purchase({ client, market, slot, wallet, balance, run, disabled }: {
           <td>{(odds.before[i] * 100).toFixed(2)}% → {(odds.after[i] * 100).toFixed(2)}%</td>
           <td>{formatSol(payouts[i])}</td><td>{formatSol(payouts[i] - preview.quote.cost)}</td></tr>)}</tbody>
       </table>
-      {insufficient && <p role="alert" className="funded-error">Insufficient local SOL for the charge, fee, and position rent.</p>}
-      <button type="button" disabled={disabled || insufficient} onClick={purchase}>Buy with local SOL</button>
+      {insufficient && <p role="alert" className="funded-error">Insufficient SOL for the maximum charge, fee, and position rent.</p>}
+      <button type="button" disabled={disabled || insufficient} onClick={purchase}>{client.config.network === 'devnet' ? 'Buy with test SOL' : 'Buy with local SOL'}</button>
     </>}
   </form>;
 }

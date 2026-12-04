@@ -5,7 +5,7 @@ import {
 } from '@solana/web3.js';
 import bs58 from 'bs58';
 import { accountDiscriminator, decodeAccount, decodeQuote, encodeInstruction, idl } from './idl.ts';
-import { findFundedBudgetQuote, formatSol, localConfig, maxFundedQuantity, spendableRpcLamports,
+import { devnetConfig, findFundedBudgetQuote, formatSol, localConfig, maxFundedQuantity, spendableRpcLamports, trimTrailingZeros,
   type LocalConfig, type MarketState, type PositionState } from './model.ts';
 
 const program = new PublicKey(idl.address);
@@ -102,9 +102,10 @@ export class FundedClient {
   readonly connection: Connection;
   readonly config: LocalConfig;
   constructor(config: LocalConfig) {
-    if (!localConfig(globalThis.location?.hostname ?? '127.0.0.1', config.endpoint, config.genesis, config.programSha256)) {
-      throw new Error('Funded transactions require a pinned loopback validator.');
-    }
+    const valid = config.network === 'devnet'
+      ? devnetConfig(config.endpoint, config.genesis, config.programSha256, config.upgradeAuthority)
+      : localConfig(globalThis.location?.hostname ?? '127.0.0.1', config.endpoint, config.genesis, config.programSha256);
+    if (!valid) throw new Error('Funded transactions require a pinned loopback validator or a fully pinned devnet configuration.');
     this.config = config;
     this.connection = new Connection(config.endpoint, {
       commitment: confirmed,
@@ -117,7 +118,7 @@ export class FundedClient {
     });
   }
   async verify() {
-    if (await this.connection.getGenesisHash() !== this.config.genesis) throw new Error('The validator genesis hash does not match this local test configuration.');
+    if (await this.connection.getGenesisHash() !== this.config.genesis) throw new Error('The validator genesis hash does not match the pinned configuration.');
     const executable = await this.connection.getAccountInfo(program);
     const [programDataAddress] = PublicKey.findProgramAddressSync([program.toBuffer()], loader);
     if (!executable?.executable || !executable.owner.equals(loader) || executable.data.length !== 36 ||
@@ -125,14 +126,23 @@ export class FundedClient {
       throw new Error('The configured validator has no compatible genesis-loaded funded program.');
     }
     const data = await this.connection.getAccountInfo(programDataAddress);
-    // Agave loads a genesis program with slot zero and the zero pubkey as authority.
-    if (!data || data.executable || !data.owner.equals(loader) || data.data.length <= 45 ||
-      data.data.readUInt32LE(0) !== 3 || data.data.readBigUInt64LE(4) !== 0n || data.data[12] > 1 ||
-      data.data.subarray(13, 45).some(byte => byte !== 0)) {
+    if (!data || data.executable || !data.owner.equals(loader) || data.data.length <= 45 || data.data.readUInt32LE(0) !== 3) {
+      throw new Error('The configured validator has no compatible funded program data.');
+    }
+    const devnet = this.config.network === 'devnet';
+    if (devnet) {
+      // A devnet program stays upgradeable so bugs can be fixed. Its upgrade authority is pinned instead of immutability.
+      const authority = data.data[12] === 1 ? new PublicKey(data.data.subarray(13, 45)) : null;
+      if (!authority || !authority.equals(new PublicKey(this.config.upgradeAuthority ?? ''))) {
+        throw new Error('The devnet program upgrade authority does not match the pinned configuration.');
+      }
+    } else if (data.data.readBigUInt64LE(4) !== 0n || data.data[12] > 1 || data.data.subarray(13, 45).some(byte => byte !== 0)) {
+      // Agave loads a genesis program with slot zero and the zero pubkey as authority.
       throw new Error('The local funded binary is not an immutable genesis program.');
     }
     const bytes = new Uint8Array(data.data.subarray(45));
-    const digest = Buffer.from(await crypto.subtle.digest('SHA-256', bytes)).toString('hex');
+    const hashed = devnet ? new Uint8Array(trimTrailingZeros(bytes)) : bytes;
+    const digest = Buffer.from(await crypto.subtle.digest('SHA-256', hashed)).toString('hex');
     if (digest !== this.config.programSha256) throw new Error('The validator program does not match the reviewed SBF binary.');
   }
   async snapshot(wallet?: PublicKey) {
@@ -204,8 +214,7 @@ export class FundedClient {
     ixs.push(instruction('buy_funded_position', {
       market: market.address, vault: vaultAddress(market.address), position, trader, system_program: SystemProgram.programId
     }, {
-      selection, max_cost_lamports: cap,
-      expected_sequence: quote.sequence, expires_at_slot: quote.expires
+      selection, max_cost_lamports: cap, expires_at_slot: quote.expires
     }));
     return { ixs, rent: stored ? 0n : await this.rent(positionSpace) };
   }

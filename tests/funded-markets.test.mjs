@@ -89,12 +89,11 @@ function buy(accounts, quote, {
   owner = trader.publicKey,
   data = selection(),
   cap = quote.cost,
-  sequence = quote.sequence,
   expires = quote.expires
 } = {}) {
   return instruction('buy_funded_position',
     [accounts.market, accounts.vault, accounts.position, owner, SystemProgram.programId],
-    Buffer.concat([data, integer(cap), integer(sequence), integer(expires)]));
+    Buffer.concat([data, integer(cap), integer(expires)]));
 }
 
 function genesisFixture(nonce, {
@@ -304,7 +303,7 @@ test('weighted purchases transfer quoted SOL and accumulate positions while pres
   assert.ok(BigInt(vault.lamports - rent) >= 445_000_000n);
 });
 
-test('invalid weights, stale sequence, expired quote and maximum cost leave accounts unchanged', async () => {
+test('invalid weights, expired quote, moved price and maximum cost leave accounts unchanged', async () => {
   await send([createMarket(5, seed, ['Yes', 'No'])], sponsor);
   const accounts = addresses(5);
   const valid = selection([10_000, 6_000, 0, 0]);
@@ -327,7 +326,8 @@ test('invalid weights, stale sequence, expired quote and maximum cost leave acco
   await expectProgramError(buy(accounts, quote, { data: valid, cap: quote.cost - 1n }), 'SlippageExceeded');
   assert.equal(await connection.getBalance(accounts.vault), vaultBalance);
   await send([buy(accounts, quote, { data: valid })], trader);
-  await expectProgramError(buy(accounts, quote, { data: valid }), 'StaleQuote');
+  // The same quote reused after another purchase is now too cheap: a price error, not a stale-sequence error.
+  await expectProgramError(buy(accounts, quote, { data: valid }), 'SlippageExceeded');
 });
 
 test('rejects forged trader signatures, cross-market accounts and legacy accounts', async () => {
@@ -343,15 +343,10 @@ test('rejects forged trader signatures, cross-market accounts and legacy account
   forged.keys[3].isSigner = false;
   await expectProgramError(forged, 'AccountNotSigner', otherTrader);
 
-  const legacy = Keypair.generate();
-  const createLegacy = instruction('create_market', [legacy.publicKey, sponsor.publicKey, SystemProgram.programId],
-    Buffer.concat([string('Legacy?'), labels(['Yes', 'No'])]));
-  await send([createLegacy], sponsor, legacy);
-  const legacyPosition = Keypair.generate();
-  await send([instruction('record_prediction', [legacy.publicKey, legacyPosition.publicKey, trader.publicKey, SystemProgram.programId],
-    selection([10_000, 0, 0, 0], 10n))], trader, legacyPosition);
-  await expectProgramError(buy({ ...accounts, position: legacyPosition.publicKey }, quote), 'AccountDiscriminatorMismatch');
-  await send([instruction('resolve_market', [legacy.publicKey, sponsor.publicKey], integer(0, 1))], sponsor);
+  // The unpaid legacy instructions and their accounts were removed from the program and the IDL.
+  const names = idl.instructions.map(item => item.name);
+  for (const removed of ['create_market', 'record_prediction', 'resolve_market']) assert.ok(!names.includes(removed), removed);
+  assert.deepEqual(idl.accounts.map(item => item.name).sort(), ['FundedMarket', 'FundedPosition', 'MarketVault']);
 });
 
 test('rejects an undercollateralized vault and sequence overflow in SBF', async () => {
@@ -415,29 +410,38 @@ async function waitForSlot(slot) {
   }
 }
 
-test('same-sequence purchases from two wallets commit once and atomically reject the stale transaction', async () => {
-  await send([createMarket(12)], sponsor);
-  const accounts = [addresses(12), addresses(12, otherTrader.publicKey)];
+test('two wallets quoted at the same moment both succeed when each allows for price movement', async () => {
+  // Regression: a buy used to be rejected (StaleQuote) whenever anyone else traded after the quote was taken.
+  // Two honest users on one market would collide. Price protection is max_cost, not a global sequence number.
+  await send([createMarket(13)], sponsor);
+  const accounts = [addresses(13), addresses(13, otherTrader.publicKey)];
   const owners = [trader, otherTrader];
   const quote = await getQuote(accounts[0].market);
-  const purchases = await Promise.allSettled(accounts.map(({ market, position, vault }, i) => {
+  const cap = quote.cost * 2n;
+  for (const [i, { market, position, vault }] of accounts.entries()) {
     const owner = owners[i].publicKey;
-    return send([openPosition(market, position, owner), buy({ market, position, vault }, quote, { owner })], owners[i]);
-  }));
-  assert.equal(purchases.filter(result => result.status === 'fulfilled').length, 1);
-  const loser = purchases.findIndex(result => result.status === 'rejected');
-  const staleCode = idl.errors.find(item => item.name === 'StaleQuote').code;
-  assert.match(purchases[loser].reason.message, new RegExp('"Custom":' + staleCode + '\\b'));
-  assert.equal(await connection.getAccountInfo(accounts[loser].position), null);
-  assert.ok(await connection.getAccountInfo(accounts[1 - loser].position));
-  assert.equal(await vaultSpendable(accounts[0].vault), seed + quote.cost);
-  assert.equal((await marketLifecycle(accounts[0].market)).totalPaid, quote.cost);
-  const refreshed = await getQuote(accounts[loser].market);
-  assert.equal(refreshed.sequence, quote.sequence + 1n);
-  const { market, position } = accounts[loser];
-  const owner = owners[loser].publicKey;
-  await send([openPosition(market, position, owner), buy(accounts[loser], refreshed, { owner })], owners[loser]);
-  assert.equal(await vaultSpendable(accounts[0].vault), seed + quote.cost + refreshed.cost);
+    await send([openPosition(market, position, owner), buy({ market, position, vault }, quote, { owner, cap })], owners[i]);
+  }
+  const [paidFirst, paidSecond] = await Promise.all(accounts.map(async ({ position }) =>
+    (await connection.getAccountInfo(position)).data.readBigUInt64LE(104)));
+  assert.equal(paidFirst, quote.cost);
+  assert.ok(paidSecond > paidFirst && paidSecond <= cap, 'the second buyer pays the moved price, within the allowed maximum');
+  assert.equal((await marketLifecycle(accounts[0].market)).totalPaid, paidFirst + paidSecond);
+  assert.equal(await vaultSpendable(accounts[0].vault), seed + paidFirst + paidSecond);
+
+  // With no cushion at all, the old quote is simply too cheap now: a price error, not a stale-quote error.
+  const late = addresses(13, losingTrader.publicKey);
+  await send([openPosition(late.market, late.position, losingTrader.publicKey)], losingTrader);
+  await expectProgramError(buy(late, quote, { owner: losingTrader.publicKey }), 'SlippageExceeded', losingTrader);
+});
+
+test('the sponsor cannot buy in their own market', async () => {
+  await send([createMarket(14)], sponsor);
+  const own = addresses(14, sponsor.publicKey);
+  await send([openPosition(own.market, own.position, sponsor.publicKey)], sponsor);
+  const quote = await getQuote(own.market);
+  await expectProgramError(buy(own, quote, { owner: sponsor.publicKey }), 'SponsorCannotTrade', sponsor);
+  assert.equal((await marketLifecycle(own.market)).totalPaid, 0n);
 });
 
 test('authorized resolution pays weighted, standard and losing positions once and protects winning liabilities', async () => {

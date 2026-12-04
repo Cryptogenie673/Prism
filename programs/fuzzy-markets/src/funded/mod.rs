@@ -246,20 +246,26 @@ pub fn buy(
     ctx: Context<BuyFundedPosition>,
     selection: FundedSelection,
     max_cost_lamports: u64,
-    expected_sequence: u64,
     expires_at_slot: u64,
 ) -> Result<()> {
     let market = &mut ctx.accounts.market;
     let position = &mut ctx.accounts.position;
     let slot = Clock::get()?.slot;
     require_trading(market, slot)?;
+    // The sponsor alone resolves the market, so they must not also hold a position in it.
+    require_keys_neq!(
+        ctx.accounts.trader.key(),
+        market.sponsor,
+        FundedError::SponsorCannotTrade
+    );
     require!(
         slot <= expires_at_slot
             && expires_at_slot <= slot.saturating_add(QUOTE_TTL_SLOTS)
             && expires_at_slot < market.close_slot,
         FundedError::InvalidQuoteExpiry
     );
-    require_eq!(market.sequence, expected_sequence, FundedError::StaleQuote);
+    // Price protection is `max_cost_lamports`, checked below. A global sequence number made every
+    // concurrent buyer on a market fail, and let anyone invalidate every pending quote for ~1,000 lamports.
     let (deltas, market_next, cost) = price(market, &selection)?;
     require!(cost <= max_cost_lamports, FundedError::SlippageExceeded);
 

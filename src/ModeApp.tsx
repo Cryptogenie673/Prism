@@ -1,14 +1,23 @@
 import { lazy, Suspense, useState } from 'react';
 import App from './App.tsx';
-import { localConfig } from './funded/model.ts';
+import { devnetConfig, localConfig } from './funded/model.ts';
 
 const FundedApp = lazy(() => import('./funded/FundedApp.tsx'));
-const config = localConfig(
-  window.location.hostname,
-  import.meta.env.VITE_FUNDED_LOCAL_RPC,
-  import.meta.env.VITE_FUNDED_LOCAL_GENESIS,
-  import.meta.env.VITE_FUNDED_LOCAL_PROGRAM_SHA256
-);
+// Funded mode is off unless a configuration is pinned. Devnet (test SOL) is opt-in with VITE_FUNDED_NETWORK=devnet;
+// otherwise only the strict local-validator configuration is accepted.
+const config = import.meta.env.VITE_FUNDED_NETWORK === 'devnet'
+  ? devnetConfig(
+    import.meta.env.VITE_FUNDED_DEVNET_RPC,
+    import.meta.env.VITE_FUNDED_DEVNET_GENESIS,
+    import.meta.env.VITE_FUNDED_DEVNET_PROGRAM_SHA256,
+    import.meta.env.VITE_FUNDED_DEVNET_UPGRADE_AUTHORITY
+  )
+  : localConfig(
+    window.location.hostname,
+    import.meta.env.VITE_FUNDED_LOCAL_RPC,
+    import.meta.env.VITE_FUNDED_LOCAL_GENESIS,
+    import.meta.env.VITE_FUNDED_LOCAL_PROGRAM_SHA256
+  );
 
 export default function ModeApp() {
   const [funded, setFunded] = useState(false);

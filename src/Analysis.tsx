@@ -11,6 +11,8 @@ import type { HelperOutput, Market } from "./tradingHelper";
 import { DEFAULT_CORR, DEFAULT_VOL, runHelper } from "./tradingHelper";
 import { fetchLivePrices, type LivePrices } from "./priceFeeds";
 import { runFuzzy } from "./fuzzy";
+import { analysisBasis } from "./analysisContext";
+import type { DemoMarket } from "./demoMarkets";
 import { probabilities } from "./lmsr";
 
 const usd = (n: number, d = 2) =>
@@ -33,7 +35,9 @@ function monthEndTs(): number {
   return Math.floor(new Date(now.getFullYear(), now.getMonth() + 1, 1).getTime() / 1000);
 }
 
-export default function Analysis({ q }: { q: number[] }) {
+export default function Analysis({ q, market, now }: { q: number[]; market?: DemoMarket | null; now?: number }) {
+  // Use the market's own settlement venue so the live prices are comparable with its locked opening snapshot.
+  const venue = market?.open?.venue ?? "Binance spot";
   const [feed, setFeed] = useState<{ latest: LivePrices; start: LivePrices } | null>(null);
   const [feedError, setFeedError] = useState<string | null>(null);
 
@@ -44,14 +48,14 @@ export default function Analysis({ q }: { q: number[] }) {
   const [levelYesPct, setLevelYesPct] = useState(50);
   const [h2hYesPct, setH2hYesPct] = useState(50);
   const [strikeInput, setStrikeInput] = useState("");
-  const [endTs] = useState(monthEndTs);
+  const [sandboxEnd] = useState(monthEndTs);
 
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function load() {
       try {
-        const latest = await fetchLivePrices(ASSETS, controller.signal);
+        const latest = await fetchLivePrices(ASSETS, controller.signal, venue);
         if (controller.signal.aborted) return;
         setFeed(previous => ({
           latest,
@@ -71,12 +75,21 @@ export default function Analysis({ q }: { q: number[] }) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, []);
+  }, [venue]);
 
   const latest = feedError ? undefined : feed?.latest;
-  const startPrices = latest ? feed?.start.prices : undefined;
+  const sandboxStart = latest ? feed?.start.prices : undefined;
   const prices = latest?.prices;
-  const marketProbs = probabilities(q);
+  // A real market is analysed from its locked opening prices and real end time; otherwise a labelled sandbox.
+  const basisResult = useMemo(
+    () => analysisBasis(market, latest, { startPrices: sandboxStart, endTs: sandboxEnd, q }, now),
+    [market, latest, sandboxStart, sandboxEnd, q, now]
+  );
+  const basis = basisResult.ok ? basisResult.basis : null;
+  const startPrices = basis?.startPrices;
+  const endTs = basis?.endTs ?? sandboxEnd;
+  const qUsed = basis?.q ?? q;
+  const marketProbs = probabilities(qUsed);
   const btc = prices?.BTC;
   const strike = strikeInput ? Number(strikeInput) : btc ? Math.max(1, Math.round(btc / 1000) * 1000) : 0;
 
@@ -84,11 +97,11 @@ export default function Analysis({ q }: { q: number[] }) {
     if (!startPrices || !prices) return null;
     return runFuzzy({
       assets: ASSETS,
-      startPrices, prices, endTs, q,
+      startPrices, prices, endTs, q: qUsed,
       weights: weights.map(weight => weight / 100),
       stakeUsd: basketStake,
     });
-  }, [startPrices, prices, endTs, q, weights, basketStake]);
+  }, [startPrices, prices, endTs, qUsed, weights, basketStake]);
 
   const level = useMemo(() => {
     if (!prices || !Number.isFinite(strike) || strike <= 0) return null;
@@ -130,6 +143,7 @@ export default function Analysis({ q }: { q: number[] }) {
       </div>
 
       {feedError && <p className="muted-note">{feedError}</p>}
+      <p className="muted-note" role="note">{basisResult.ok ? basisResult.basis.label : basisResult.reason}</p>
 
       {/* Live price strip */}
       <div className="price-strip">
@@ -219,7 +233,7 @@ export default function Analysis({ q }: { q: number[] }) {
           <div className="analysis-card">
             <div className="section-heading">
               <h3>Price level · is it fairly priced?</h3>
-              <small>Hypothetical BTC threshold at month end</small>
+              <small>Hypothetical BTC threshold at the end date</small>
             </div>
             <div className="input-row">
               <label>Strike $<input type="number" min={1} step={100}
@@ -257,7 +271,7 @@ export default function Analysis({ q }: { q: number[] }) {
           <div className="analysis-card">
             <div className="section-heading">
               <h3>Head-to-head · will SOL beat ETH?</h3>
-              <small>Hypothetical SOL/ETH ratio at month end</small>
+              <small>Hypothetical SOL/ETH ratio at the end date</small>
             </div>
             <div className="input-row">
               <label>Scenario stake ($)<input type="number" min={1} value={h2hStake}
@@ -316,7 +330,7 @@ function PayoffChart({ data }: { data: { move: number; unhedged: number; hedged:
     data.map((d, i) => `${i ? "L" : "M"}${x(d.move).toFixed(1)},${y(d[k]).toFixed(1)}`).join(" ");
   return (
     <div className="payoff-wrap">
-      <small>Profit / loss at month end</small>
+      <small>Profit / loss at the end date</small>
       <svg viewBox={`0 0 ${W} ${H}`} className="payoff-chart" role="img" aria-label="Payoff chart">
         <line x1={P} x2={W - P} y1={y(0)} y2={y(0)} stroke="#3a424d" strokeDasharray="4 4" />
         <line x1={x(0)} x2={x(0)} y1={P} y2={H - P} stroke="#3a424d" strokeDasharray="4 4" />

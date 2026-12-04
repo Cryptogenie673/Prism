@@ -474,7 +474,7 @@ function App() {
 
         {page === 'analysis' && (
           <Suspense fallback={<p role="status">Loading Analysis…</p>}>
-            <Analysis q={q} />
+            <Analysis q={q} market={market} now={now} />
           </Suspense>
         )}
 

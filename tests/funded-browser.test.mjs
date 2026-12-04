@@ -465,10 +465,10 @@ test('browser signs local funded creation, both purchase modes, sponsor resoluti
     await spend.fill('0.000000001');
     await page.getByText('This amount cannot buy one whole share', { exact: false }).waitFor();
     await spend.fill('20');
-    await page.getByText('Insufficient local SOL for the charge, fee, and position rent.').waitFor();
+    await page.getByText('Insufficient SOL for the maximum charge, fee, and position rent.').waitFor();
     assert.equal(await page.getByRole('button', { name: 'Buy with local SOL' }).isEnabled(), false);
     await spend.fill('0.02');
-    await page.locator('dl > div').filter({ hasText: 'Actual charge' }).getByText('0.02 SOL', { exact: true }).waitFor();
+    await page.locator('dl > div').filter({ hasText: 'Quoted charge' }).getByText('0.02 SOL', { exact: true }).waitFor();
     for (const copy of ['Estimated network fee', 'Position rent',
       'Estimated total wallet debit', 'Gross payout', 'Trade net P&L']) {
       await page.getByText(copy, { exact: true }).waitFor();

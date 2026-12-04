@@ -14,7 +14,11 @@ const solUnit = { label: 'SOL', decimals: 9, max: MAX_U64 };
 const minSeeds = [0n, 0n, 693_147_181n, 1_098_612_289n, 1_386_294_362n];
 const publicGenesisPrefixes = ['EtWTRABZaYq6iMfeYKouRu166VU2xqa1', '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', '4uhcVJyU9pJkvQyS88uRDiswHXSCkY3z'];
 
-export interface LocalConfig { endpoint: string; genesis: string; programSha256: string }
+export interface LocalConfig {
+  endpoint: string; genesis: string; programSha256: string;
+  // Absent means the strict local-validator mode. 'devnet' pins an upgrade authority instead of immutability.
+  network?: 'local' | 'devnet'; upgradeAuthority?: string;
+}
 export interface MarketState {
   status: 'open' | 'resolved' | 'cancelled';
   sponsor: string;
@@ -43,6 +47,42 @@ export function localConfig(host: string, endpoint?: string, genesis?: string, p
   } catch {
     return null;
   }
+}
+
+// Price protection for a buy. A quote is a snapshot; other traders can move the price before this transaction lands.
+// The buyer allows the charge to rise by up to this much. Only the real on-chain price is ever charged, never the maximum.
+export const PRICE_MOVE_ALLOWANCE_BPS = 200n; // 2%
+export function maxCharge(cost: bigint): bigint {
+  if (cost < 0n) throw new Error('A charge cannot be negative.');
+  const total = cost + (cost * PRICE_MOVE_ALLOWANCE_BPS + 9_999n) / 10_000n;
+  return total > MAX_U64 ? MAX_U64 : total;
+}
+
+const base58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+// Devnet mode (test SOL only). Everything must be pinned explicitly, so a typo cannot point funded trading at mainnet:
+// the genesis hash must be devnet's, the RPC must be https, and the deployed program must match the reviewed binary
+// hash and the expected upgrade authority. The page may be served from any host (for example Vercel).
+export function devnetConfig(endpoint?: string, genesis?: string, programSha256?: string, upgradeAuthority?: string): LocalConfig | null {
+  if (!endpoint || !genesis || !programSha256 || !upgradeAuthority ||
+    !base58.test(genesis) || !genesis.startsWith(publicGenesisPrefixes[0]) ||
+    !/^[a-f0-9]{64}$/i.test(programSha256) || !base58.test(upgradeAuthority)) return null;
+  try {
+    const url = new URL(endpoint);
+    // An API key in the path or query is normal for RPC providers, so they are allowed. Credentials and fragments are not.
+    if (url.protocol !== 'https:' || !url.hostname || url.username || url.password || url.hash) return null;
+    return { network: 'devnet', endpoint: url.href, genesis, programSha256: programSha256.toLowerCase(), upgradeAuthority };
+  } catch {
+    return null;
+  }
+}
+
+// A redeployed program can leave zero padding after the binary. Hash the binary without trailing zeros, so the
+// same rule can be applied to the .so file before deployment (see tools/program-hash.ts).
+export function trimTrailingZeros(bytes: Uint8Array): Uint8Array {
+  let end = bytes.length;
+  while (end > 0 && bytes[end - 1] === 0) end--;
+  return bytes.subarray(0, end);
 }
 
 export function formatSol(value: bigint): string {
