@@ -13,6 +13,6 @@ console.log('SHA-256 (trailing zero padding removed):', digest);
 console.log('\nSet these in the hosting environment, then rebuild the site:');
 console.log('VITE_FUNDED_NETWORK=devnet');
 console.log('VITE_FUNDED_DEVNET_PROGRAM_SHA256=' + digest);
-console.log('VITE_FUNDED_DEVNET_RPC=<your dedicated https devnet RPC url>');
+console.log('VITE_DEVNET_RPC=<your dedicated https devnet RPC url>');
 console.log('VITE_FUNDED_DEVNET_GENESIS=<output of: solana genesis-hash --url devnet>');
 console.log('VITE_FUNDED_DEVNET_UPGRADE_AUTHORITY=<output of: solana program show 83xZCXAXJKtXsXgqDu3cfFxBnNr9tg1SGJDfCHFsftkq --url devnet  (Authority line)>');

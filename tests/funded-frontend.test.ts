@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { clusterApiUrl } from '@solana/web3.js';
 import {
   entitlement, formatSol, localConfig, marketActions, minimumSeed, parseSol, parseUnsigned,
   payout, fundedProbabilities, findFundedBudgetQuote, maxFundedQuantity, selectionWeights,
   spendableRpcLamports, maxCharge, devnetConfig, trimTrailingZeros, MAX_U64, type MarketState
 } from '../src/funded/model.ts';
+import { devnetRpc, devnetFundedConfig } from '../src/networkConfig.ts';
 
 const genesis = 'Abcdefghijkmnopqrstuvwxyz123456789';
 const hash = 'a'.repeat(64);
@@ -143,6 +145,21 @@ test('the maximum charge allows a 2% price move and never exceeds u64', () => {
   }
   assert.equal(maxCharge(MAX_U64), MAX_U64);
   assert.throws(() => maxCharge(-1n));
+});
+
+test('wallet adapter and funded client share one devnet RPC setting', () => {
+  const env = {
+    VITE_DEVNET_RPC: 'https://devnet.rpc.example.com/?api-key=secret',
+    VITE_FUNDED_DEVNET_GENESIS: 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1abcdefghijk',
+    VITE_FUNDED_DEVNET_PROGRAM_SHA256: hash,
+    VITE_FUNDED_DEVNET_UPGRADE_AUTHORITY: 'Abcdefghijkmnopqrstuvwxyz123456789'
+  };
+  assert.equal(devnetRpc(env), env.VITE_DEVNET_RPC);
+  assert.equal(devnetRpc({}), clusterApiUrl('devnet'));
+  const config = devnetFundedConfig(env);
+  assert.ok(config);
+  assert.equal(config.endpoint, devnetRpc(env), 'both clients must use the same endpoint');
+  assert.equal(config.network, 'devnet');
 });
 
 test('devnet funded mode is opt-in and must be pinned to devnet, https, a program hash and an upgrade authority', () => {

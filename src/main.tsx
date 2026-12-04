@@ -10,7 +10,7 @@ import {
   WalletModalProvider
 } from '@solana/wallet-adapter-react-ui';
 
-import { clusterApiUrl } from '@solana/web3.js';
+import { devnetRpc } from './networkConfig.ts';
 
 import '@solana/wallet-adapter-react-ui/styles.css';
 import './index.css';
@@ -20,7 +20,7 @@ import './funded/funded.css';
 // Devnet only. Set VITE_DEVNET_RPC to a dedicated free-tier endpoint
 // (e.g. Helius/QuickNode) so demo traffic does not rely on the rate-limited
 // public Devnet RPC. Never point this at mainnet or testnet.
-const endpoint = import.meta.env.VITE_DEVNET_RPC || clusterApiUrl('devnet');
+const endpoint = devnetRpc(import.meta.env);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

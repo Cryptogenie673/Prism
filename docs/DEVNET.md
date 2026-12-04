@@ -19,7 +19,7 @@ Devnet SOL has no value. Never point these settings at mainnet; the app refuses 
 7. Set in the hosting environment, then rebuild the site:
 ```
 VITE_FUNDED_NETWORK=devnet
-VITE_FUNDED_DEVNET_RPC=<dedicated https devnet RPC, not the public endpoint>
+VITE_DEVNET_RPC=<dedicated https devnet RPC, not the public endpoint>
 VITE_FUNDED_DEVNET_GENESIS=<step 5>
 VITE_FUNDED_DEVNET_PROGRAM_SHA256=<step 6>
 VITE_FUNDED_DEVNET_UPGRADE_AUTHORITY=<step 4>
