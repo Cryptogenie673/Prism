@@ -15,4 +15,4 @@ console.log('VITE_FUNDED_NETWORK=devnet');
 console.log('VITE_FUNDED_DEVNET_PROGRAM_SHA256=' + digest);
 console.log('VITE_DEVNET_RPC=<your dedicated https devnet RPC url>');
 console.log('VITE_FUNDED_DEVNET_GENESIS=<output of: solana genesis-hash --url devnet>');
-console.log('VITE_FUNDED_DEVNET_UPGRADE_AUTHORITY=<output of: solana program show 83xZCXAXJKtXsXgqDu3cfFxBnNr9tg1SGJDfCHFsftkq --url devnet  (Authority line)>');
+console.log('VITE_FUNDED_DEVNET_UPGRADE_AUTHORITY=<output of: solana program show DbwKD8vtJVK1U6B4SSx6SP3tDWgVf2WBpQR7MMMA6FUo --url devnet  (Authority line)>');

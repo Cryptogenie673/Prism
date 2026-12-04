@@ -4,7 +4,7 @@ Fuzzy Markets is a Solana hackathon prototype for multi-outcome predictions with
 
 ## Program and account compatibility
 
-The existing unfunded Devnet program uses ID `83xZCXAXJKtXsXgqDu3cfFxBnNr9tg1SGJDfCHFsftkq`. The legacy `Market` and `Position` layouts and their create, record, and resolve instructions remain supported. The checked-in IDL is generated from the repository source and includes the local funded interface. Legacy positions carry no funded entitlement.
+The existing unfunded Devnet program uses ID `DbwKD8vtJVK1U6B4SSx6SP3tDWgVf2WBpQR7MMMA6FUo`. The legacy `Market` and `Position` layouts and their create, record, and resolve instructions remain supported. The checked-in IDL is generated from the repository source and includes the local funded interface. Legacy positions carry no funded entitlement.
 
 Stage 10 uses separate `FundedMarket`, `FundedPosition`, and per-market `MarketVault` PDAs. Phases 1 and 2 were built and exercised locally. Phase 2 extends the undeployed Phase 1 funded layouts with payment ledgers and settlement fields. Existing Phase 1 test fixtures need to be recreated with the new layout. A finalized Devnet RPC scan at slot 528980612 returned zero accounts for all three funded discriminators. The scan is a point-in-time result.
 

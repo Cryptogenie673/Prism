@@ -27,6 +27,7 @@ target/
 *.pem
 *.key
 wallets/
+**/*wallet*.json
 keys/
 .anchor/
 
