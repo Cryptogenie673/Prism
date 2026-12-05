@@ -58,6 +58,12 @@ export function maxCharge(cost: bigint): bigint {
   return total > MAX_U64 ? MAX_U64 : total;
 }
 
+export function fundedTradeCap(quotedCharge: bigint, spend: bigint): bigint {
+  if (quotedCharge < 0n || spend > MAX_U64 || quotedCharge > spend) throw new Error('The quote exceeds the trading budget.');
+  const allowance = maxCharge(quotedCharge);
+  return allowance < spend ? allowance : spend;
+}
+
 const base58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 // Devnet mode (test SOL only). Everything must be pinned explicitly, so a typo cannot point funded trading at mainnet:

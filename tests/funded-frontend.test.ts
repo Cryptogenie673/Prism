@@ -4,9 +4,10 @@ import { clusterApiUrl } from '@solana/web3.js';
 import {
   entitlement, formatSol, localConfig, marketActions, minimumSeed, parseSol, parseUnsigned,
   payout, fundedProbabilities, findFundedBudgetQuote, maxFundedQuantity, selectionWeights,
-  spendableRpcLamports, maxCharge, devnetConfig, trimTrailingZeros, MAX_U64, type MarketState
+  spendableRpcLamports, maxCharge, fundedTradeCap, devnetConfig, trimTrailingZeros, MAX_U64, type MarketState
 } from '../src/funded/model.ts';
 import { devnetRpc, devnetFundedConfig } from '../src/networkConfig.ts';
+import { maximumLoss } from '../src/tradeAmounts.ts';
 
 const genesis = 'Abcdefghijkmnopqrstuvwxyz123456789';
 const hash = 'a'.repeat(64);
@@ -14,6 +15,22 @@ const market: MarketState = {
   status: 'open', sponsor: 'sponsor', closeSlot: 100n, deadline: 250n, sequence: 0n, winner: null
 };
 const position = { claimed: false, paid: 73n, exposures: [12_000n, 60_000n, 0n, 0n] };
+
+test('funded execution caps trade cost at spend and separates fees and rent from trade loss', () => {
+  assert.equal(fundedTradeCap(20_000_000n, 20_000_000n), 20_000_000n);
+  assert.equal(fundedTradeCap(20_000_000n, 20_100_000n), 20_100_000n);
+  assert.equal(fundedTradeCap(20_000_000n, 21_000_000n), 20_400_000n);
+  assert.equal(fundedTradeCap(MAX_U64, MAX_U64), MAX_U64);
+  assert.equal(fundedTradeCap(1n, 1n), 1n);
+  assert.throws(() => fundedTradeCap(2n, 1n), /exceeds/);
+
+  const cap = fundedTradeCap(20_000_000n, 20_100_000n);
+  const fee = 5_000n;
+  const rent = 1_677_360n;
+  assert.equal(cap + fee + rent, 21_782_360n);
+  assert.equal(maximumLoss(cap, [10_000_000n, 20_000_000n]), 10_100_000n);
+  assert.equal(maximumLoss(cap, [0n, 20_000_000n]), 20_100_000n);
+});
 
 test('funded mode requires a loopback page, loopback RPC and pinned local identity', () => {
   assert.ok(localConfig('localhost', 'http://127.0.0.1:8899', genesis, hash));

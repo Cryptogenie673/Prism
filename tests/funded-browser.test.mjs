@@ -329,7 +329,7 @@ test('mobile demo carries the traded book into Analysis with a complete fallback
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const observed = Math.floor(Date.now() / 1000);
-  await page.route('https://data-api.binance.vision/**', route =>
+  await page.route(/^https:\/\/(data-api\.binance\.vision|api\.binance\.com)\//, route =>
     route.fulfill({ status: 429, headers: { 'access-control-allow-origin': '*' } }));
   await page.route('https://api.coingecko.com/**', route => route.fulfill({
     headers: { 'access-control-allow-origin': '*' },
@@ -344,6 +344,9 @@ test('mobile demo carries the traded book into Analysis with a complete fallback
     await page.getByRole('button', { name: 'Buy prediction', exact: true }).click();
     await page.getByRole('button', { name: 'Analysis', exact: true }).click();
     await page.getByText('Live · CoinGecko · USD').waitFor();
+    await page.getByText('Indicative prices only', { exact: true }).waitFor();
+    await page.locator('.price-feed-status time[datetime]').waitFor();
+    await screenshot(page, 'mobile-feed-status.png');
     await page.getByText('3,000 USD', { exact: true }).waitFor();
     for (const [name, implied] of [['Solana', '27.4%'], ['Bitcoin', '22.6%'], ['Ethereum', '27.4%']]) {
       await page.locator('.price-card').filter({ hasText: name }).getByText('market ' + implied).waitFor();
@@ -354,6 +357,52 @@ test('mobile demo carries the traded book into Analysis with a complete fallback
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
     await page.getByRole('button', { name: 'Portfolio', exact: true }).click();
     await page.locator('.position-card').filter({ hasText: 'SOL or ETH' }).waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('offline practice settles a fuzzy prediction without touching the demo ledger or wallet', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort());
+  await page.route(/\/api\/demo-(candles|current-prices)\?/, route =>
+    route.fulfill({ status: 502, json: { error: 'Offline fixture' } }));
+  try {
+    await page.goto(disabledSite);
+    await page.getByText('Opening prices unavailable', { exact: true }).waitFor();
+    await page.getByText('Live prices unavailable', { exact: true }).waitFor();
+    await screenshot(page, 'desktop-feed-paused.png');
+    await page.getByRole('button', { name: 'Try simulated practice' }).click();
+    await page.getByRole('heading', { name: 'Try a fuzzy prediction' }).waitFor();
+    await page.getByRole('slider', { name: 'SOL weight' }).fill('15');
+    await page.getByLabel('Spend (practice credits)').fill('0.001');
+    await page.getByRole('alert').waitFor();
+    const buy = page.getByRole('button', { name: 'Place practice prediction' });
+    assert.equal(await buy.isEnabled(), false);
+    await page.getByLabel('Spend (practice credits)').fill('10');
+    const row = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'SOL', exact: true }) });
+    const payout = await row.locator('td').first().innerText();
+    const profit = await row.locator('td').last().innerText();
+    await screenshot(page, 'desktop-practice-build.png');
+    await buy.click();
+    const portfolio = page.getByRole('region', { name: 'Practice Portfolio' });
+    await portfolio.getByText('90.00 credits', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Select Wallet', exact: true }).count(), 0);
+    await page.getByRole('button', { name: 'Settle simulated round' }).click();
+    await page.getByText('SOL won with the highest simulated return.').waitFor();
+    for (const [label, value] of [['Payout credited', payout], ['Net P&L', profit]]) {
+      await portfolio.locator('.summary-row').filter({ hasText: label }).getByText(value + ' credits', { exact: true }).waitFor();
+    }
+    await page.setViewportSize({ width: 320, height: 640 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    await screenshot(page, 'mobile-practice-result.png');
+    await page.getByRole('button', { name: 'Demo mode', exact: true }).click();
+    await page.locator('.wallet-display').getByText('1000.00 credits', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Portfolio', exact: true }).click();
+    await page.getByText('No positions yet', { exact: true }).waitFor();
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -469,8 +518,9 @@ test('browser signs local funded creation, both purchase modes, sponsor resoluti
     assert.equal(await page.getByRole('button', { name: 'Buy with local SOL' }).isEnabled(), false);
     await spend.fill('0.02');
     await page.locator('dl > div').filter({ hasText: 'Quoted charge' }).getByText('0.02 SOL', { exact: true }).waitFor();
-    for (const copy of ['Estimated network fee', 'Position rent',
-      'Estimated total wallet debit', 'Gross payout', 'Trade net P&L']) {
+    await page.locator('dl > div').filter({ hasText: 'Maximum trade charge' }).getByText('0.02 SOL', { exact: true }).waitFor();
+    for (const copy of ['Estimated network fee', 'Position rent', 'Maximum estimated wallet debit',
+      'Estimated total wallet debit', 'Gross payout', 'Trade net P&L at cap']) {
       await page.getByText(copy, { exact: true }).waitFor();
     }
     await screenshot(page, 'fuzzy-funded-quote.png');
@@ -485,7 +535,7 @@ test('browser signs local funded creation, both purchase modes, sponsor resoluti
     await page.getByLabel('Yes weight (%)').fill('20');
     await page.getByLabel('No weight (%)').fill('60');
     await spend.fill('0.0041');
-    await page.getByText('Unspent (share precision or limit)', { exact: true }).waitFor();
+    await page.getByText('Unspent at quoted price', { exact: true }).waitFor();
     await page.locator('dl > div').filter({ hasText: 'Whole shares' }).getByText('1', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Buy with local SOL' }).click();
     await confirmed(page);
