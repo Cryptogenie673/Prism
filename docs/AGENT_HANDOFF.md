@@ -4,7 +4,7 @@ Updated 5 December 2026, Africa/Lagos. The private GitHub repository is [fuzzy-m
 
 See the [Devnet URL preflight record](DEVNET_PREFLIGHT_STATUS.md) for the latest runner and hosted-build status.
 
-**Start here.** Use `release-candidate` for product review, PR #8 for Devnet smoke readiness, and PR #9 for the product-reliability changes. The two draft PRs are separate branches from the same release candidate. **The owner’s Windows PC is verified for RPC connectivity.** The owner confirmed that Node.js inherited `DEVNET_SMOKE_RPC_URL` and matched the pinned Devnet genesis with a read-only `getGenesisHash` call. **The live funded smoke test is still blocked** on signer custody, the Windows artifact and journal checks, and explicit owner approval.
+**Start here.** Use `release-candidate` for product review, PR #8 for Devnet smoke tooling, and PR #9 for product reliability. **The funded Devnet smoke test is complete and independently verified.** Keep the completed journal and ten finalized signatures. The owner’s Windows PC is verified separately for dedicated Helius RPC connectivity and remains available for future authorized runs. [Devnet smoke result](DEVNET_SMOKE_RESULT.md)
 
 ## Product and architecture
 
@@ -57,9 +57,9 @@ GitHub heads and PR states were checked on 5 December 2026. Fetch before startin
 
 - Calculates funding from the four-outcome seed, live account rents, sampled fees, trade limits, safety buffers, and existing wallet balances. The earlier 0.15 SOL sponsor allocation is obsolete.
 - Uses `FundedClient.quote` with each intended trader’s public key and waits for the recorded closing slot. Its short market lasts 240 slots. Both planned trades must match the final exposure and sequence before the sponsor resolves.
-- Requires the dedicated HTTPS RPC, four original and distinct signers, the pinned local binary, and explicit execution. Potentially credential-bearing RPC errors are suppressed.
+- Requires an HTTPS Devnet RPC, four distinct authorized signers, the pinned local binary, and explicit execution. Potentially credential-bearing RPC errors are suppressed.
 - Flushes each public transaction signature to a persistent journal before broadcasting. On restart it reconciles earlier signatures before preparing a new transaction. It stops on unresolved or failed signatures and never automatically resubmits them.
-- Regression coverage includes funding, quote simulation, close timing, missing keys and interrupted runs. The already-deployed program was read and hash-verified. The funded lifecycle has yet to run to completion on Devnet.
+- Regression coverage includes funding, quote simulation, close timing, missing keys and interrupted runs. This revision completed the funded Devnet lifecycle. The operator preserved the original deployment payer and used three fresh smoke identities under explicit owner approval. [Finalized result and reconciliation](DEVNET_SMOKE_RESULT.md)
 
 ### PR #9 product reliability
 
@@ -89,12 +89,12 @@ A matching local release binary was independently verified at `/workspace/fuzzy-
 
 The four-outcome seed is **1,386,294,362 lamports**. Using the sampled fees and rent, PR #8 budgets **1.408377087 SOL** for the sponsor and **0.105630575 SOL** for each trader. With all three wallets starting at zero, the payer needs **1.619653237 SOL**, including three transfer fees. The sponsor target includes three signature fees and a 0.02 SOL buffer. Each trader target includes the 0.1 SOL buy cap, position rent, two fees and a 0.005 SOL buffer. Actual top-ups subtract finalized balances and the script rechecks fees and funds at execution. The payer balance covers the estimate; spending authority and the other wallet balances remain to be verified.
 
-## Secure inputs and current blockers
+## Secure inputs for a future authorized run
 
 | Input or blocker | Resolution |
 | --- | --- |
 | Original deployment payer `fuzzy-devnet-deploy.json` | Have the owner retrieve the existing file from approved private custody and mount it for the execution identity. Derive the public key locally and compare it to the pinned authority above. |
-| Original `smoke-sponsor.json`, `smoke-winner.json`, `smoke-loser.json` | Retrieve from the original operator’s approved backup or secret store. Match each derived public key to the original operator’s public-address inventory or prior records. The script verifies that the four identities are distinct. The audited environment had none of the four files. |
+| `smoke-sponsor.json`, `smoke-winner.json`, `smoke-loser.json` | The completed run used the three owner-authorized signers listed in the [smoke result](DEVNET_SMOKE_RESULT.md). For any future run, confirm signer identity and custody against the next approval and preserve the completed run's journal. |
 | Helius Devnet access | Verified on the owner’s Windows PC on 5 December 2026. The owner reported that both PowerShell and Node.js matched the pinned genesis. Node.js used the process-scoped `DEVNET_SMOKE_RPC_URL` and returned `Dedicated RPC verified as Devnet`. Inject the secret again for a new session. Cloud egress to Helius remains blocked. |
 | Release binary and journal | Set `DEVNET_SMOKE_PROGRAM_BINARY` if the matching artifact is outside `target/deploy/fuzzy_markets.so`. Recover and preserve any prior journal and its market history. Put `DEVNET_SMOKE_JOURNAL_PATH` in a durable owner-only directory if the key mount is read-only or temporary. |
 | Authorization | Get explicit approval to broadcast the bounded Devnet lifecycle with those exact identities and the reviewed PR #8 revision. A funded wallet and a configured endpoint are prerequisites. Neither constitutes execution approval. |
@@ -146,9 +146,11 @@ try {
 }
 ```
 
-Before requesting approval, stage the four original keypair files under private Windows ACLs, bring over the matching release binary and verify its hash, and point `DEVNET_SMOKE_JOURNAL_PATH` at the persistent private journal location. Recover and reconcile any earlier attempt. Once the owner explicitly authorizes the smoke test, inject the endpoint again in a new private process for that run and clear it afterward. Keep the endpoint out of source files, persistent environment settings, and command arguments.
+For a future approved run, stage the four authorized keypair files under private Windows ACLs, verify the matching release binary, and set a persistent private `DEVNET_SMOKE_JOURNAL_PATH`. Keep the completed journal in private custody. Inject the endpoint for the approved process and clear it afterward. Keep the endpoint out of source files, persistent environment settings, and command arguments.
 
 ## Resume the Devnet smoke test
+
+This procedure applies to a future explicitly approved smoke run. The recorded market and ten transactions are finalized. Reconcile them with the [public evidence](DEVNET_SMOKE_RESULT.md#independent-read-only-verification).
 
 1. **Check out the reviewed repair branch.** Use a clean private checkout and fetch the remote. Check that the PR #8 head is `428b4d7` or an owner-reviewed successor. The original smoke script on `release-candidate` lacks the repairs.
 
@@ -203,10 +205,10 @@ Before requesting approval, stage the four original keypair files under private 
 
 ## Before submission
 
-1. **Finish preflight on the verified Windows runner.** Recover the original wallets and journal, check the release artifact and payer, and refresh the fee estimates. Seek bounded Devnet approval only after preflight passes. Keep the credit-only demo and offline Practice flow available as the fallback.
+1. **Preserve the completed smoke evidence.** Keep the journal with the release operator and use the public results as the funded demonstration evidence. Keep the credit-only demo and offline Practice flow available as the fallback.
 2. **Verify hosted feeds on an approved Preview.** From an intended Vercel region if available, test the same-origin routes for fresh current prices and matching real opening and closing candles, then complete an actual five-minute settlement. Verify the normal Binance path and the Kraken fallback independently, plus stale or missing evidence and refund behavior. The existing project is on Hobby. No release-candidate deployment was found during the audit. Coordinate Preview access separately from production.
 3. **Rehearse the judge flow and record evidence.** Show a weighted prediction, trade-driven implied odds, settlement and Portfolio P&L. Show funded fee and rent disclosure on a local validator or an approved Devnet run. Demonstrate the wallet-free offline flow on desktop and mobile. Capture a short demo and update the submission with verified results and the sponsor-resolution trust model.
 4. **Review the drafts and pick one candidate.** Coordinate with both owners on PR #8 and PR #9, review compatibility with PRs #4–#7, and run the combined regression suite on any approved integration branch. Keep production and `combined-app` in place.
 5. **Track follow-up scope separately.** Globally shared demo state, full hosted verification, product audit Phase 2, Stage 11 Phase 5, any oracle or collateral migration, and a real-value security and governance review all require separate decisions. There is no need to buy an oracle subscription to use the current Binance-based flow.
 
-Devnet test SOL only. Keep PRs unmerged and the private repository, production deployment, program authority, and SOL collateral in place. Program deployments or upgrades, mainnet activity, production changes, and paid subscriptions require separate owner approval.
+Devnet test SOL only. Keep PRs unmerged and the private repository, production deployment, program authority, and SOL collateral in place. A future Devnet deployment or program upgrade requires explicit `CONTINUE` from the collaborator under the [delegated approval](RELEASE_OPERATOR_TO_COLLABORATOR_AGENT.md). Mainnet and testnet remain out of scope. Production changes and paid subscriptions require a separate owner decision.

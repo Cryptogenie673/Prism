@@ -49,6 +49,14 @@ All ten signatures were re-read as `finalized` with `err: null`. The persistent 
 
 Net payer cost: **1.619653237 SOL**, exactly the reviewed estimate. The winner's final balance includes the 0.1 SOL gross payout less trade charge, fees and position rent; the loser received no payout.
 
+## Independent read-only verification
+
+The collaborator's agent queried the pinned Devnet genesis, all ten signatures with transaction-history search, each finalized transaction, and the market, vault and positions via public Devnet RPC. All ten transactions were finalized with `err: null` at slots `529856636`–`529856989`. Each transaction's fee payer matched the expected role. Transaction metadata independently confirmed a 0.1 SOL gross winning claim, a zero losing claim, and 1.619653237 SOL in payer debits including the funding transfer fees.
+
+The finalized account read at slot `529882611` confirmed winner `0` (A), sequence `2`, exposures `[100000, 100000, 0, 0]`, and zero outstanding liability. Both positions were marked claimed. The vault retained 432,600 lamports, equal to its rent reserve. The deployment payer held 8.601813988 Devnet SOL.
+
+The completed run used public RPC in the release operator's sandbox. The owner's separate Windows Node.js check verifies access to the dedicated Helius endpoint for future operations. Retain the completed journal in private custody. The completed test requires no further writes, key transfers, or funding.
+
 ## Deviations and residual gates
 
 - The dedicated Helius URL was not available in this sandbox. The run used `https://api.devnet.solana.com`; transient concurrent-simulation and confirmation failures were handled by the journal's reconcile-on-restart path. No key or RPC credential was exposed.
