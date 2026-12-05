@@ -163,6 +163,10 @@ export class FundedClient {
     };
   }
   rent(space: number) { return this.connection.getMinimumBalanceForRentExemption(space).then(BigInt); }
+  async market(address: PublicKey): Promise<Market | null> {
+    const account = await this.connection.getAccountInfo(address);
+    return account ? decodeMarket(address, account) : null;
+  }
   async excess(market: Market) {
     const [account, rent] = await Promise.all([this.connection.getAccountInfo(vaultAddress(market.address)), this.rent(vaultSpace)]);
     if (!account || !account.owner.equals(program) || account.data.length !== vaultSpace ||
@@ -189,7 +193,7 @@ export class FundedClient {
     return { quote: result.quote, selection: { weights, quantity: result.quantity } };
   }
 
-  private async quote(market: Market, trader: PublicKey, selection: Selection, blockhash: string): Promise<BuyQuote> {
+  async quote(market: Pick<Market, 'address'>, trader: PublicKey, selection: Selection, blockhash: string): Promise<BuyQuote> {
     const ix = instruction('quote_funded_buy', { market: market.address }, { selection });
     const transaction = new Transaction({ feePayer: trader, recentBlockhash: blockhash }).add(ix);
     const result = await this.connection.simulateTransaction(new VersionedTransaction(transaction.compileMessage()), {
