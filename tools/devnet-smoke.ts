@@ -1,179 +1,211 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- ad-hoc devnet tool using web3.js internals for 429 retries */
-// Devnet-only smoke test for the funded market lifecycle.
-//   node --experimental-strip-types tools/devnet-smoke.ts
-// Uses fresh in-memory wallets funded by the deploy wallet. No keypair is written to disk.
-// All values printed here are public (RPC, genesis, program hash, upgrade authority, program id).
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from '@solana/web3.js';
-import { FundedClient, marketAddress } from '../src/funded/client.ts';
-import { decodeAccount, encodeInstruction, idl } from '../src/funded/idl.ts';
-import { devnetConfig, minimumSeed, trimTrailingZeros } from '../src/funded/model.ts';
+// Executes only with --execute, existing Devnet keypairs and the pinned release binary.
+import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { SystemProgram, type Keypair, type TransactionInstruction } from '@solana/web3.js';
+import bs58 from 'bs58';
+import { FundedClient, marketAddress, marketSpace, positionSpace, vaultSpace, type Market } from '../src/funded/client.ts';
+import { idl } from '../src/funded/idl.ts';
+import { devnetConfig, formatSol, maxCharge, minimumSeed, TICKS_PER_SHARE, trimTrailingZeros } from '../src/funded/model.ts';
+import {
+  existingWallet, fundingTargets, lockJournal, OUTCOMES, QUANTITY, runStep, SmokeError, SmokeJournal, steps,
+  topUp, TRADE_CAP, TRADING_SLOTS, waitForClose, waitForFinality, type Attempt, type Step,
+} from './devnet-smoke-state.ts';
 
-const RPC = 'https://api.devnet.solana.com';
 const GENESIS = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
 const AUTHORITY = 'DnqKbnXnXMvq1X6m2thTGXSbMp59cJvyUsaahnGB9XVw';
-const WALLET_PATH = 'wallets/fuzzy-devnet-deploy.json';
-const OUTCOMES = 4;
-const WEIGHTS = [10_000, 0, 0, 0];
-const WEIGHTS_LOSER = [0, 10_000, 0, 0];
-const QUANTITY = 10n;
-
-function keypair(path: string): Keypair {
-  return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(path, 'utf8'))));
-}
-
-// Wallets are persisted (gitignored) so a re-run after a failure reuses them instead of
-// re-funding fresh wallets and wasting devnet SOL. Delete them to start from scratch.
-function persistentKeypair(name: string): Keypair {
-  const path = `wallets/smoke-${name}.json`;
-  if (existsSync(path)) return keypair(path);
-  const fresh = Keypair.generate();
-  writeFileSync(path, JSON.stringify(Array.from(fresh.secretKey)), { mode: 0o600 });
-  return fresh;
-}
-
-// The public devnet RPC is rate-limited; retry transient 429/5xx responses with backoff.
-const baseFetch = globalThis.fetch.bind(globalThis);
-globalThis.fetch = async (input: any, init?: any) => {
-  for (let attempt = 0; attempt < 6; attempt++) {
-    try {
-      const response: any = await baseFetch(input, init);
-      if (response?.status === 429 || (response?.status >= 500 && response?.status < 600)) {
-        if (attempt === 5) return response;
-        await new Promise<void>(resolve => setTimeout(resolve, 2000 * (attempt + 1)));
-        continue;
-      }
-      return response;
-    } catch (error) {
-      if (attempt === 5) throw error;
-      await new Promise<void>(resolve => setTimeout(resolve, 2000 * (attempt + 1)));
-    }
-  }
-  throw new Error('fetch retries exhausted');
-};
+const PROGRAM_SHA256 = 'eaa40df70bdc793826af772a43c0a67b3eb70766bf59d57fb62f8f81a8630de4';
+const QUESTION = 'Devnet smoke?';
+const SEED = minimumSeed(OUTCOMES.length);
+const EVIDENCE = createHash('sha256').update('devnet smoke evidence').digest();
 
 async function main() {
-  const deployer = keypair(WALLET_PATH);
-  const sponsor = persistentKeypair('sponsor');
-  const winner = persistentKeypair('winner');
-  const loser = persistentKeypair('loser');
-  const binary = readFileSync('target/deploy/fuzzy_markets.so');
-  const programSha256 = createHash('sha256').update(trimTrailingZeros(binary)).digest('hex');
-  const config = devnetConfig(RPC, GENESIS, programSha256, AUTHORITY);
-  if (!config) throw new Error('Refusing to run: devnet config did not validate.');
+  if (!process.argv.includes('--execute')) {
+    throw new SmokeError('Execution requires explicit approval and npm run devnet:smoke -- --execute.');
+  }
+  const config = devnetConfig(process.env.DEVNET_SMOKE_RPC_URL, GENESIS, PROGRAM_SHA256, AUTHORITY);
+  if (!config) throw new SmokeError('Set DEVNET_SMOKE_RPC_URL to an HTTPS Devnet endpoint in the secure runtime environment.');
+  const directory = process.env.DEVNET_SMOKE_WALLET_DIR || 'wallets';
+  const deployer = existingWallet(directory, 'fuzzy-devnet-deploy.json');
+  const sponsor = existingWallet(directory, 'smoke-sponsor.json');
+  const winner = existingWallet(directory, 'smoke-winner.json');
+  const loser = existingWallet(directory, 'smoke-loser.json');
+  const publicKeys = [deployer, sponsor, winner, loser].map(wallet => wallet.publicKey.toBase58());
+  if (publicKeys[0] !== AUTHORITY || new Set(publicKeys).size !== publicKeys.length) {
+    throw new SmokeError('The deployment wallet must match the pinned authority, and all four identities must be distinct.');
+  }
+  let binary: Buffer;
+  try {
+    binary = readFileSync(process.env.DEVNET_SMOKE_PROGRAM_BINARY || 'target/deploy/fuzzy_markets.so');
+  } catch {
+    throw new SmokeError('The verified local program binary is unavailable.');
+  }
+  if (createHash('sha256').update(trimTrailingZeros(binary)).digest('hex') !== PROGRAM_SHA256) {
+    throw new SmokeError('The local program binary does not match the pinned Devnet hash.');
+  }
+
   const client = new FundedClient(config);
-  const connection: Connection = client.connection;
-  // The public devnet RPC is rate-limited. Wrap the low-level callServer to retry any
-  // request whose response mentions a 429, with backoff. No production code is modified.
-  const rpcClient = (connection as any)._rpcClient;
-  const originalCall = rpcClient.callServer;
-  rpcClient.callServer = (...args: any[]) => new Promise((resolve, reject) => {
-    const tryOnce = (attempt: number) => {
-      originalCall.call(rpcClient, ...args, (error: any, text: any) => {
-        const limited = (error && /429|rate limit/i.test(String(error.message))) || (/429|rate limit/i.test(String(text)));
-        if (limited && attempt < 8) {
-          setTimeout(() => tryOnce(attempt + 1), Math.min(1000 * 2 ** attempt, 15000));
-          return;
-        }
-        if (error) reject(error); else resolve(text);
-      });
-    };
-    tryOnce(0);
-  });
-  console.log('RPC:', RPC, '| genesis:', GENESIS, '| program id:', idl.address);
-  console.log('Program hash:', programSha256);
+  const { connection } = client;
   await client.verify();
-  console.log('verify: OK (genesis, upgrade authority and program binary all match)');
+  const path = process.env.DEVNET_SMOKE_JOURNAL_PATH || join(directory, 'devnet-smoke-state.jsonl');
+  const unlock = lockJournal(path);
+  try {
+    const journal = new SmokeJournal(path, JSON.stringify([GENESIS, idl.address, PROGRAM_SHA256, ...publicKeys]),
+      () => randomBytes(8).readBigUInt64LE());
+    const address = marketAddress(sponsor.publicKey, journal.nonce);
+    console.log('Verified Devnet program', idl.address, '| smoke market', address.toBase58());
 
-  const results: { step: string; signature: string; sol: number }[] = [];
-  async function send(label: string, signer: Keypair, ixs: TransactionInstruction[], debit = 0n) {
-    const prepared = await client.prepare(signer.publicKey, ixs, debit);
-    const pending = await client.submit(prepared, signer.publicKey,
-      async (tx: Transaction) => { tx.sign(signer); return tx; },
-      () => {}, new AbortController().signal);
-    const state = await client.wait(pending, new AbortController().signal);
-    if (state !== 'confirmed') throw new Error(label + ': not confirmed (' + state + ')');
-    const sol = Number(prepared.fee + debit) / 1e9;
-    results.push({ step: label, signature: pending.signature, sol });
-    console.log(label, '|', pending.signature, '|', sol.toFixed(6), 'SOL');
-    return pending.signature;
-  }
-
-  // Test money only: fund the three wallets from the deploy wallet, but skip any that
-  // already hold enough. This makes the script safe to re-run after a transient failure.
-  const minimumBalance = 120_000_000n; // 0.12 SOL; enough for rent + fees + a small buy
-  for (const [name, wallet] of [['sponsor', sponsor], ['winner', winner], ['loser', loser]] as const) {
-    const balance = BigInt(await connection.getBalance(wallet.publicKey, 'confirmed'));
-    if (balance >= minimumBalance) {
-      console.log('fund ' + name + ' | already funded (' + (Number(balance) / 1e9).toFixed(4) + ' SOL), skipped');
-      continue;
-    }
-    const amount = 150_000_000n; // 0.15 SOL each
-    await send('fund ' + name, deployer,
-      [SystemProgram.transfer({ fromPubkey: deployer.publicKey, toPubkey: wallet.publicKey, lamports: Number(amount) })], amount);
-  }
-
-  const seed = minimumSeed(OUTCOMES);
-  const nonce = BigInt(Date.now()) % 1_000_000_000n;
-  const market = marketAddress(sponsor.publicKey, nonce);
-  const closeSlot = BigInt(await connection.getSlot('confirmed')) + 5_000n;
-  await send('create market (seed ' + seed + ' lamports)', sponsor,
-    [client.create(sponsor.publicKey, nonce, 'Devnet smoke?', ['A', 'B', 'C', 'D'], closeSlot, seed)], seed);
-
-  const { blockhash } = await connection.getLatestBlockhash('confirmed');
-  async function quote(trader: PublicKey, weights: number[]): Promise<{ cost: bigint; expires: bigint }> {
-    const def = idl.instructions.find((i: any) => i.name === 'quote_funded_buy')!;
-    const ixq = new TransactionInstruction({
-      programId: new PublicKey(idl.address),
-      keys: def.accounts.map((a: any) => ({ pubkey: market, isSigner: Boolean(a.signer), isWritable: Boolean(a.writable) })),
-      data: encodeInstruction('quote_funded_buy', { selection: { weights, quantity: QUANTITY } })
+    const confirm = (attempt: Attempt) => waitForFinality(attempt,
+      async () => (await connection.getSignatureStatuses([attempt.signature], { searchTransactionHistory: true })).value[0],
+      () => connection.getBlockHeight('finalized'));
+    const interrupted = () => Promise.reject(new SmokeError('A pending transaction must be reconciled before preparing another.'));
+    const broadcast = (bytes: Uint8Array) => connection.sendRawTransaction(bytes, {
+      preflightCommitment: 'confirmed', maxRetries: 0,
     });
-    const tx = new Transaction({ feePayer: trader, recentBlockhash: blockhash }).add(ixq);
-    const sim = await connection.simulateTransaction(tx, [Keypair.generate()], { commitment: 'confirmed' });
-    if (sim.value.err) throw new Error('quote failed: ' + JSON.stringify(sim.value.err));
-    const bytes = Buffer.from(sim.value.returnData!.data[0], 'base64');
-    return { cost: bytes.readBigUInt64LE(0), expires: bytes.readBigUInt64LE(16) };
+
+    // Reconcile previous signatures through reads before making any new transactions.
+    for (const step of steps) {
+      if (journal.entries.get(step)?.state === 'pending') {
+        console.log('Reconciling', step);
+        await runStep(journal, step, interrupted, broadcast, confirm);
+      }
+    }
+
+    async function send(step: Step, wallet: Keypair, build: () => Promise<{
+      ixs: TransactionInstruction[]; debit: bigint;
+    } | null>) {
+      await runStep(journal, step, async () => {
+        console.log('Preparing', step);
+        const next = await build();
+        if (!next) return null;
+        await client.verify();
+        const prepared = await client.prepare(wallet.publicKey, next.ixs, next.debit);
+        if (topUp(prepared.required, await connection.getBalance(wallet.publicKey, 'confirmed')) > 0n) {
+          throw new SmokeError(step + ' requires ' + formatSol(prepared.required) + ' in the signer wallet.');
+        }
+        prepared.transaction.sign(wallet);
+        const signature = prepared.transaction.signature;
+        if (!signature) throw new SmokeError('Missing fee payer signature for ' + step + '.');
+        return {
+          bytes: prepared.transaction.serialize(),
+          attempt: { signature: bs58.encode(signature), lastValidBlockHeight: prepared.validity.lastValidBlockHeight },
+        };
+      }, broadcast, confirm);
+      const entry = journal.entries.get(step);
+      if (entry?.state === 'finalized') console.log(step + ' | ' + entry.attempt.signature + ' | finalized');
+    }
+
+    const funding = [['fund sponsor', sponsor], ['fund winner', winner], ['fund loser', loser]] as const;
+    const notFunded = funding.filter(([step]) => !journal.entries.has(step));
+    if (notFunded.length) {
+      const [market, vault, position, sample] = await Promise.all([
+        client.rent(marketSpace), client.rent(vaultSpace), client.rent(positionSpace),
+        client.prepare(deployer.publicKey, [SystemProgram.transfer({
+          fromPubkey: deployer.publicKey, toPubkey: sponsor.publicKey, lamports: 0,
+        })]),
+      ]);
+      // Every step uses one signature and no priority-fee instruction. Send checks the actual fee again.
+      const targets = fundingTargets({ market, vault, position }, sample.fee);
+      const transfers = await Promise.all(notFunded.map(async ([step, wallet]) => {
+        const target = wallet === sponsor ? targets.sponsor : targets.trader;
+        return { step, wallet, amount: topUp(target, await connection.getBalance(wallet.publicKey, 'finalized')) };
+      }));
+      const required = transfers.reduce((sum, { amount }) => sum + (amount > 0n ? amount + sample.fee : 0n), 0n);
+      console.log('Sponsor target', formatSol(targets.sponsor), '| trader target', formatSol(targets.trader),
+        '| deployment wallet required', formatSol(required));
+      if (topUp(required, await connection.getBalance(deployer.publicKey, 'finalized')) > 0n) {
+        throw new SmokeError('The deployer cannot cover all planned funding transfers and fees.');
+      }
+      for (const { step, wallet, amount } of transfers) {
+        await send(step, deployer, async () => amount === 0n ? null : {
+          ixs: [SystemProgram.transfer({ fromPubkey: deployer.publicKey, toPubkey: wallet.publicKey, lamports: amount })],
+          debit: amount,
+        });
+      }
+    }
+
+    await send('create market', sponsor, async () => {
+      if (await client.market(address)) throw new SmokeError('The market exists without a finalized creation entry. Verify it manually.');
+      if (journal.closeSlot === undefined) {
+        const close = BigInt(await connection.getSlot('confirmed')) + TRADING_SLOTS;
+        journal.record({ type: 'close', slot: close.toString() });
+      }
+      const close = journal.closeSlot;
+      if (close === undefined || BigInt(await connection.getSlot('confirmed')) >= close) {
+        throw new SmokeError('The planned close slot has passed. Preserve the journal and review the run before recovery.');
+      }
+      const [marketRent, vaultRent] = await Promise.all([client.rent(marketSpace), client.rent(vaultSpace)]);
+      return { ixs: [client.create(sponsor.publicKey, journal.nonce, QUESTION, OUTCOMES, close, SEED)],
+        debit: SEED + marketRent + vaultRent };
+    });
+
+    async function readMarket(): Promise<Market> {
+      const market = await client.market(address);
+      if (!market || market.sponsor !== publicKeys[1] || market.question !== QUESTION ||
+          market.closeSlot !== journal.closeSlot || JSON.stringify(market.outcomes) !== JSON.stringify(OUTCOMES)) {
+        throw new SmokeError('The on-chain smoke market does not match the journal.');
+      }
+      return market;
+    }
+
+    async function buy(step: 'buy winner' | 'buy loser', trader: Keypair, weights: number[]) {
+      await send(step, trader, async () => {
+        const market = await readMarket();
+        const { blockhash } = await connection.getLatestBlockhash('confirmed');
+        const selection = { weights, quantity: QUANTITY };
+        const quote = await client.quote(market, trader.publicKey, selection, blockhash);
+        if (quote.cost > TRADE_CAP) throw new SmokeError('The quote exceeds the smoke test trade cap.');
+        const withSlippage = maxCharge(quote.cost);
+        const cap = withSlippage < TRADE_CAP ? withSlippage : TRADE_CAP;
+        const { ixs, rent } = await client.buy(market, trader.publicKey, selection, quote, cap);
+        return { ixs, debit: cap + rent };
+      });
+    }
+
+    // Wait for both tasks even if one fails. A second process must never take the lock while either is active.
+    const purchases = await Promise.allSettled([
+      buy('buy winner', winner, [10_000, 0, 0, 0]),
+      buy('buy loser', loser, [0, 10_000, 0, 0]),
+    ]);
+    const failed = purchases.find(result => result.status === 'rejected');
+    if (failed?.status === 'rejected') throw failed.reason;
+
+    await send('resolve market', sponsor, async () => {
+      const market = await readMarket();
+      await waitForClose(market.closeSlot, market.deadline, async () => BigInt(await connection.getSlot('confirmed')));
+      const closed = await readMarket();
+      const expected = [QUANTITY * TICKS_PER_SHARE, QUANTITY * TICKS_PER_SHARE, 0n, 0n];
+      if (closed.status !== 'open' || closed.sequence !== 2n ||
+          expected.some((exposure, index) => closed.exposures[index] !== exposure)) {
+        throw new SmokeError('The closed smoke market has unexpected activity. Preserve it for manual review.');
+      }
+      return { ixs: [client.lifecycle('resolve_funded_market', closed, sponsor.publicKey,
+        { winner: 0, evidence_hash: Array.from(EVIDENCE) })], debit: 0n };
+    });
+
+    const resolved = await readMarket();
+    if (resolved.status !== 'resolved' || resolved.winner !== 0 || resolved.evidence !== EVIDENCE.toString('hex')) {
+      throw new SmokeError('The market did not resolve with the expected winner and evidence.');
+    }
+    for (const [step, trader] of [['claim winner', winner], ['claim loser', loser]] as const) {
+      await send(step, trader, async () => ({
+        ixs: [client.lifecycle('claim_funded_position', resolved, trader.publicKey)], debit: 0n,
+      }));
+    }
+    await send('withdraw excess', sponsor, async () => {
+      const market = await readMarket();
+      if (market.remaining !== 0n) throw new SmokeError('Outstanding liability remains after both claims.');
+      const excess = await client.excess(market);
+      return excess > 0n ? { ixs: [client.withdraw(market, sponsor.publicKey, excess)], debit: 0n } : null;
+    });
+    console.log('Smoke lifecycle finalized. Keep the journal with its public transaction signatures.');
+  } finally {
+    unlock();
   }
-
-  function readField<T>(name: string, data: Buffer): T {
-    return decodeAccount<T>(name, data);
-  }
-
-  // Two wallets quoted at the same moment both succeed when each allows for price movement.
-  const q1 = await quote(winner.publicKey, WEIGHTS);
-  const q2 = await quote(loser.publicKey, WEIGHTS_LOSER);
-  const cap1 = q1.cost * 2n;
-  const cap2 = q2.cost * 2n;
-
-  async function buyStep(label: string, trader: Keypair, weights: number[], cost: bigint, expires: bigint, cap: bigint) {
-    const { ixs, rent } = await client.buy(
-      { address: market } as any, trader.publicKey, { weights, quantity: QUANTITY }, { cost, expires, sequence: 0n }, cap);
-    await send(label, trader, ixs, cost + rent);
-  }
-
-  const buys = await Promise.allSettled([
-    buyStep('buy winner (outcome A)', winner, WEIGHTS, q1.cost, q1.expires, cap1),
-    buyStep('buy loser (outcome B)', loser, WEIGHTS_LOSER, q2.cost, q2.expires, cap2)
-  ]);
-  for (const result of buys) if (result.status === 'rejected') console.error('buy rejected:', result.reason?.message ?? result.reason);
-  if (buys.some(result => result.status === 'rejected')) throw new Error('one or both concurrent buys failed');
-
-  const evidence = Array.from(createHash('sha256').update('devnet smoke evidence').digest());
-  await send('resolve (winner A)', sponsor, [client.lifecycle('resolve_funded_market', { address: market } as any, sponsor.publicKey, { winner: 0, evidence_hash: evidence })]);
-  await send('claim winner', winner, [client.lifecycle('claim_funded_position', { address: market } as any, winner.publicKey)]);
-  await send('claim loser', loser, [client.lifecycle('claim_funded_position', { address: market } as any, loser.publicKey)]);
-
-  const marketAccount = await connection.getAccountInfo(market, 'confirmed');
-  if (!marketAccount) throw new Error('market account missing after resolve');
-  const raw = readField<any>('FundedMarket', marketAccount.data);
-  const excess = await client.excess({ address: market, remaining: raw.remaining_liability } as any);
-  if (excess > 0n) await send('withdraw excess', sponsor, [client.withdraw({ address: market } as any, sponsor.publicKey, excess)], 0n);
-  else console.log('withdraw excess | no excess to withdraw');
-
-  const total = results.reduce((sum, r) => sum + r.sol, 0);
-  console.log('steps:', results.length, '| total SOL cost:', total.toFixed(6));
-  console.log('SUMMARY_JSON=' + JSON.stringify(results));
 }
 
-main().catch(error => { console.error(error); process.exitCode = 1; });
+main().catch(error => {
+  // Vendor errors can include the credential-bearing RPC URL. Only display messages we constructed.
+  console.error(error instanceof SmokeError ? error.message : 'Smoke test stopped. Inspect the journal and RPC health before resuming.');
+  process.exitCode = 1;
+});
