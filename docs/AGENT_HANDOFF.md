@@ -4,6 +4,8 @@ Updated 5 December 2026, Africa/Lagos. The private GitHub repository is [fuzzy-m
 
 See the [Devnet URL preflight record](DEVNET_PREFLIGHT_STATUS.md) for the latest runner and hosted-build status.
 
+The [virtual-credit-only Vercel Preview](VERCEL_PREVIEW_039C9A6.md) is Ready. Its hosted Binance and Kraken observations passed five-minute settlement checks. Use the Preview verification record for the submission rehearsal.
+
 **Start here.** Use `release-candidate` for product review, PR #8 for Devnet smoke tooling, and PR #9 for product reliability. **The funded Devnet smoke test is complete and independently verified.** Keep the completed journal and ten finalized signatures. The owner’s Windows PC is verified separately for dedicated Helius RPC connectivity and remains available for future authorized runs. [Devnet smoke result](DEVNET_SMOKE_RESULT.md)
 
 ## Product and architecture
