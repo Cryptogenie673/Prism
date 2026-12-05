@@ -380,6 +380,9 @@ test('offline practice settles a fuzzy prediction without touching the demo ledg
     await page.getByRole('alert').waitFor();
     const buy = page.getByRole('button', { name: 'Place practice prediction' });
     assert.equal(await buy.isEnabled(), false);
+    await page.getByLabel('Spend (practice credits)').fill('0');
+    await page.getByText('Enter an amount greater than zero.').waitFor();
+    assert.equal(await buy.isEnabled(), false);
     await page.getByLabel('Spend (practice credits)').fill('10');
     const row = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'SOL', exact: true }) });
     const payout = await row.locator('td').first().innerText();
@@ -388,6 +391,11 @@ test('offline practice settles a fuzzy prediction without touching the demo ledg
     await buy.click();
     const portfolio = page.getByRole('region', { name: 'Practice Portfolio' });
     await portfolio.getByText('90.00 credits', { exact: true }).waitFor();
+    const odds = page.getByRole('table', { name: 'Market-implied odds before and after your prediction' });
+    const eth = odds.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'ETH', exact: true }) });
+    assert.equal(await eth.locator('td').first().textContent(), '25.00%');
+    assert.ok(parseFloat(await eth.locator('td').last().innerText()) > 25);
+    await screenshot(page, 'desktop-practice-odds.png');
     assert.equal(await page.getByRole('button', { name: 'Select Wallet', exact: true }).count(), 0);
     await page.getByRole('button', { name: 'Settle simulated round' }).click();
     await page.getByText('SOL won with the highest simulated return.').waitFor();

@@ -8,8 +8,8 @@ import { FundedClient, marketAddress, marketSpace, positionSpace, vaultSpace, ty
 import { idl } from '../src/funded/idl.ts';
 import { devnetConfig, formatSol, maxCharge, minimumSeed, TICKS_PER_SHARE, trimTrailingZeros } from '../src/funded/model.ts';
 import {
-  existingWallet, fundingTargets, lockJournal, OUTCOMES, QUANTITY, runStep, SmokeError, SmokeJournal, steps,
-  topUp, TRADE_CAP, TRADING_SLOTS, waitForClose, waitForFinality, type Attempt, type Step,
+  existingWallet, fundingTargets, lockJournal, OUTCOMES, QUANTITY, retrySmokeRead, runSmokeBuys, runStep,
+  SmokeError, SmokeJournal, steps, topUp, TRADE_CAP, TRADING_SLOTS, waitForClose, waitForFinality, type Attempt, type Step,
 } from './devnet-smoke-state.ts';
 
 const GENESIS = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
@@ -151,9 +151,11 @@ async function main() {
     async function buy(step: 'buy winner' | 'buy loser', trader: Keypair, weights: number[]) {
       await send(step, trader, async () => {
         const market = await readMarket();
-        const { blockhash } = await connection.getLatestBlockhash('confirmed');
         const selection = { weights, quantity: QUANTITY };
-        const quote = await client.quote(market, trader.publicKey, selection, blockhash);
+        const quote = await retrySmokeRead(async () => {
+          const { blockhash } = await connection.getLatestBlockhash('confirmed');
+          return client.quote(market, trader.publicKey, selection, blockhash);
+        });
         if (quote.cost > TRADE_CAP) throw new SmokeError('The quote exceeds the smoke test trade cap.');
         const withSlippage = maxCharge(quote.cost);
         const cap = withSlippage < TRADE_CAP ? withSlippage : TRADE_CAP;
@@ -162,13 +164,9 @@ async function main() {
       });
     }
 
-    // Wait for both tasks even if one fails. A second process must never take the lock while either is active.
-    const purchases = await Promise.allSettled([
-      buy('buy winner', winner, [10_000, 0, 0, 0]),
-      buy('buy loser', loser, [0, 10_000, 0, 0]),
-    ]);
-    const failed = purchases.find(result => result.status === 'rejected');
-    if (failed?.status === 'rejected') throw failed.reason;
+    await runSmokeBuys(step => step === 'buy winner'
+      ? buy(step, winner, [10_000, 0, 0, 0])
+      : buy(step, loser, [0, 10_000, 0, 0]));
 
     await send('resolve market', sponsor, async () => {
       const market = await readMarket();

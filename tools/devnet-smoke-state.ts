@@ -134,14 +134,34 @@ interface TransactionStatus {
   err: unknown;
 }
 
+export async function retrySmokeRead<T>(read: () => Promise<T>, pause = () => delay(750)): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await read();
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : '';
+      const transient = /fetch failed|failed to fetch|network request failed|timed?\s*out|timeout|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up|node is unhealthy|too many requests/i.test(detail)
+        || /(?:^|\bHTTP\s+|\bstatus\s+)(?:429|502|503|504)\b/i.test(detail);
+      if (!transient || attempt === 3) throw error;
+      await pause();
+    }
+  }
+}
+
+export async function runSmokeBuys(buy: (step: 'buy winner' | 'buy loser') => Promise<void>) {
+  // Resume from the journal after each finalized purchase before quoting the next one.
+  await buy('buy winner');
+  await buy('buy loser');
+}
+
 export async function waitForFinality(attempt: Attempt, read: () => Promise<TransactionStatus | null>,
   height: () => Promise<number>, pause = () => delay(2_000), checks = 45) {
   for (let i = 0; i < checks; i++) {
-    const status = await read();
+    const status = await retrySmokeRead(read, pause);
     if (status?.confirmationStatus === 'finalized') return status.err ? 'failed' : 'finalized';
-    if (!status && await height() > attempt.lastValidBlockHeight) {
+    if (!status && await retrySmokeRead(height, pause) > attempt.lastValidBlockHeight) {
       // The history may have changed since the first read. An absent result still proves nothing.
-      const latest = await read();
+      const latest = await retrySmokeRead(read, pause);
       if (latest?.confirmationStatus === 'finalized') return latest.err ? 'failed' : 'finalized';
       if (!latest) return 'unknown';
     }
@@ -153,7 +173,7 @@ export async function waitForFinality(attempt: Attempt, read: () => Promise<Tran
 export async function waitForClose(close: bigint, deadline: bigint, readSlot: () => Promise<bigint>,
   pause = () => delay(2_000), checks = 180) {
   for (let i = 0; i < checks; i++) {
-    const slot = await readSlot();
+    const slot = await retrySmokeRead(readSlot, pause);
     if (slot >= deadline) throw new SmokeError('The resolution deadline has passed. Preserve the journal for manual recovery.');
     if (slot >= close) return;
     if (i + 1 < checks) await pause();

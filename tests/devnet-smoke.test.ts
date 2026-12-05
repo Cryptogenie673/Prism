@@ -8,7 +8,8 @@ import { FundedClient } from '../src/funded/client.ts';
 import { idl } from '../src/funded/idl.ts';
 import { localConfig } from '../src/funded/model.ts';
 import {
-  existingWallet, fundingTargets, lockJournal, runStep, SmokeJournal, topUp, waitForClose, waitForFinality,
+  existingWallet, fundingTargets, lockJournal, retrySmokeRead, runSmokeBuys, runStep, SmokeJournal, topUp,
+  waitForClose, waitForFinality,
 } from '../tools/devnet-smoke-state.ts';
 
 function directory(t: TestContext) {
@@ -63,6 +64,58 @@ test('resolution waits for the close slot and stops at the deadline or on a time
   assert.equal(polls, 3);
   await assert.rejects(waitForClose(120n, 200n, async () => 200n, noCall, 1), /deadline/);
   await assert.rejects(waitForClose(120n, 200n, async () => 119n, noCall, 1), /has not closed/);
+});
+
+test('smoke buys use sequential real selections and stop before the second if the first remains unresolved', async () => {
+  const trace: string[] = [];
+  await runSmokeBuys(async step => {
+    trace.push(step + ' started');
+    await Promise.resolve();
+    trace.push(step + ' finished');
+  });
+  assert.deepEqual(trace, ['buy winner started', 'buy winner finished', 'buy loser started', 'buy loser finished']);
+  trace.length = 0;
+  await assert.rejects(runSmokeBuys(async step => {
+    trace.push(step);
+    throw new Error('Signature is still pending');
+  }), /pending/);
+  assert.deepEqual(trace, ['buy winner']);
+});
+
+test('transient quote reads retry at most twice and deterministic failures surface immediately', async () => {
+  let calls = 0;
+  const pause = async () => {};
+  assert.equal(await retrySmokeRead(async () => {
+    if (++calls === 1) throw new Error('fetch failed');
+    return 42n;
+  }, pause), 42n);
+  assert.equal(calls, 2);
+  calls = 0;
+  await assert.rejects(retrySmokeRead(async () => { calls++; throw new Error('HTTP 429'); }, pause), /429/);
+  assert.equal(calls, 3);
+  calls = 0;
+  await assert.rejects(retrySmokeRead(async () => { calls++; throw new Error('Market closed at slot 429'); }, noCall), /Market closed/);
+  assert.equal(calls, 1);
+});
+
+test('close polling and recorded-signature finality recover transient reads without another broadcast', async t => {
+  let slotReads = 0;
+  const pause = async () => {};
+  await waitForClose(120n, 200n, async () => {
+    if (++slotReads === 1) throw new Error('getSlot: request timed out');
+    return 120n;
+  }, pause, 1);
+  assert.equal(slotReads, 2);
+
+  const journal = new SmokeJournal(join(directory(t), 'journal.jsonl'), 'identity', () => 1n);
+  journal.record({ type: 'pending', step: 'fund loser', attempt });
+  let reads = 0;
+  await runStep(journal, 'fund loser', noCall, noCall, prior => waitForFinality(prior, async () => {
+    if (++reads === 1) throw new Error('429 Too Many Requests');
+    return { confirmationStatus: 'finalized', err: null };
+  }, noCall, pause, 1));
+  assert.equal(journal.entries.get('fund loser')?.state, 'finalized');
+  assert.equal(reads, 2);
 });
 
 test('the journal records a signature before broadcast and resumes by checking it only', async t => {

@@ -199,7 +199,10 @@ export class FundedClient {
     const result = await this.connection.simulateTransaction(new VersionedTransaction(transaction.compileMessage()), {
       sigVerify: false, replaceRecentBlockhash: true, commitment: confirmed
     });
-    if (result.value.err) throw new Error(transactionError({ logs: result.value.logs }));
+    if (result.value.err) {
+      if (result.value.logs?.length) throw new Error(transactionError({ logs: result.value.logs }));
+      throw new Error('The RPC returned a failed quote simulation. Check the market and trader, then request a new quote.');
+    }
     const resultData = result.value.returnData;
     if (resultData?.programId !== program.toBase58() || resultData.data[1] !== 'base64') throw new Error('The program did not return a compatible quote.');
     const { cost_lamports, sequence, expires_at_slot } = decodeQuote<{

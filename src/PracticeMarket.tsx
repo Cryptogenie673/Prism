@@ -1,15 +1,17 @@
 import { useState } from 'react';
 import { ASSETS, ASSET_DETAILS } from './assets.ts';
 import { demoPayout, formatCredits, parseCredits, quoteDemoBudget } from './demoTrade.ts';
+import { probabilities } from './lmsr.ts';
 import { maximumLoss } from './tradeAmounts.ts';
 
 const STARTING_BALANCE = 10_000n;
 const MARKET_Q = ASSETS.map(() => 0);
+const OPENING_ODDS = probabilities(MARKET_Q);
 const EXAMPLE_WEIGHTS = [0.6, 0, 1, 0];
 const SIMULATED_RETURNS = [2.1, -0.4, 0.8, -1.2];
 const WINNER = SIMULATED_RETURNS.indexOf(Math.max(...SIMULATED_RETURNS));
 
-interface PracticePosition { charge: bigint; shares: number; weights: number[] }
+interface PracticePosition { charge: bigint; shares: number; weights: number[]; impliedOdds: number[] }
 type Round =
   | { stage: 'build' }
   | { stage: 'review'; position: PracticePosition }
@@ -35,7 +37,7 @@ export default function PracticeMarket() {
   function enterPrediction() {
     if (!quote || quote.charge > STARTING_BALANCE) return;
     setRound(previous => previous.stage === 'build'
-      ? { stage: 'review', position: { charge: quote.charge, shares: quote.shares, weights } }
+      ? { stage: 'review', position: { charge: quote.charge, shares: quote.shares, weights, impliedOdds: quote.probabilities } }
       : previous);
   }
 
@@ -70,6 +72,8 @@ export default function PracticeMarket() {
                 onChange={event => setAmount(event.target.value)} />
             </div>
             {error && <p role="alert">{error}</p>}
+            {!error && budget === 0n && <p className="muted-note">Enter an amount greater than zero.</p>}
+            {!weights.some(weight => weight > 0) && <p className="muted-note">Set at least one outcome weight above zero.</p>}
             {budget > STARTING_BALANCE && quote && quote.charge > STARTING_BALANCE
               && <p role="alert">The quote exceeds your practice balance.</p>}
             {quote && <>
@@ -94,6 +98,15 @@ export default function PracticeMarket() {
           </> : round.stage === 'review' ? <>
             <h2 id="practice-step">Prediction placed</h2>
             <p className="muted-note" role="status">Advance the simulated round to see how the winner and your weight affect your payout.</p>
+            <table className="demo-quote-table">
+              <caption>Market-implied odds before and after your prediction</caption>
+              <thead><tr><th scope="col">Asset</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
+              <tbody>{ASSETS.map((asset, index) => <tr key={asset}>
+                <th scope="row">{asset}</th><td>{(OPENING_ODDS[index] * 100).toFixed(2)}%</td>
+                <td>{(round.position.impliedOdds[index] * 100).toFixed(2)}%</td>
+              </tr>)}</tbody>
+            </table>
+            <p className="muted-note">Your trade changes these odds. The highest simulated return determines the winner.</p>
             <button type="button" className="primary-button" onClick={() => setRound(previous => previous.stage === 'review'
               ? { stage: 'settled', position: previous.position } : previous)}>Settle simulated round</button>
           </> : <>
