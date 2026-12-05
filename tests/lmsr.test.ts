@@ -128,7 +128,7 @@ test('Analysis falls back as a whole snapshot and rejects stale or untimestamped
   const coinGecko = { bitcoin: 90000, ethereum: 3000, solana: 150, binancecoin: 600 };
   let fresh = true;
   const fetchMock = mock.method(globalThis, 'fetch', async (url: string) => {
-    if (url.startsWith('https://data-api.binance.vision/')) {
+    if (url.startsWith('https://data-api.binance.vision/') || url.startsWith('https://api.binance.com/')) {
       const stale = url.includes('BNBUSDT');
       return Response.json([{ price: '123', time: now - (stale ? 120_000 : 0) }]);
     }
@@ -139,7 +139,7 @@ test('Analysis falls back as a whole snapshot and rejects stale or untimestamped
   assert.equal(result.source, 'CoinGecko');
   assert.equal(result.quote, 'USD');
   assert.deepEqual(result.prices, { SOL: 150, BTC: 90000, ETH: 3000, BNB: 600 });
-  assert.equal(fetchMock.mock.callCount(), 5);
+  assert.equal(fetchMock.mock.callCount(), 9);
   fresh = false;
   await assert.rejects(fetchLivePrices(ASSETS), /Binance:.*CoinGecko:.*observation time/);
 });

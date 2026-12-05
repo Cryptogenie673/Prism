@@ -12,17 +12,24 @@ export const timeframeIds = Object.keys(TIMEFRAMES) as Timeframe[];
 export const SETTLEMENT_GRACE_MS = 2 * 60_000;
 export const CANDLE_MS = 60_000;
 
-export const settlementVenues = ['Binance spot', 'Binance.US spot'] as const;
+export const settlementVenues = ['Binance spot', 'Binance.US spot', 'Kraken spot'] as const;
 export type SettlementVenue = typeof settlementVenues[number];
 export const venueRules = {
-  'Binance spot': { method: 'previous-minute-close', minutes: 1 },
-  'Binance.US spot': { method: 'last-traded-minute-close-within-three-minutes', minutes: 3 },
+  'Binance spot': { quote: 'USDT', method: 'previous-minute-close', minutes: 1, candleMinutes: 1 },
+  'Binance.US spot': { quote: 'USDT', method: 'last-traded-minute-close-within-three-minutes', minutes: 3, candleMinutes: 1 },
+  'Kraken spot': { quote: 'USD', method: 'previous-five-minute-close', minutes: 5, candleMinutes: 5 },
 } as const;
+
+export const venueRuleLabels: Record<SettlementVenue, string> = {
+  'Binance spot': 'Previous completed one-minute candle close at each UTC boundary.',
+  'Binance.US spot': 'Last traded one-minute close within three minutes before each UTC boundary.',
+  'Kraken spot': 'Previous completed five-minute candle close at each UTC boundary.',
+};
 
 export interface BoundaryPrices {
   boundary: number;
   venue: SettlementVenue;
-  quote: 'USDT';
+  quote: 'USDT' | 'USD';
   prices: Record<Asset, bigint>;
   // Phase 3 persisted Binance global snapshots before these fields were explicit.
   method?: typeof venueRules[SettlementVenue]['method'];
@@ -105,9 +112,10 @@ export function placeDemoTrade(
 }
 
 export function atBoundary(snapshot: BoundaryPrices | null, boundary: number): snapshot is BoundaryPrices {
-  if (!snapshot || snapshot.boundary !== boundary || snapshot.quote !== 'USDT'
+  if (!snapshot || snapshot.boundary !== boundary
     || !settlementVenues.includes(snapshot.venue)) return false;
   const rule = venueRules[snapshot.venue];
+  if (snapshot.quote !== rule.quote || boundary % (rule.candleMinutes * CANDLE_MS) !== 0) return false;
   const legacy = snapshot.venue === 'Binance spot' && snapshot.method === undefined && snapshot.observedAt === undefined;
   if (!legacy && (snapshot.method !== rule.method || !snapshot.observedAt)) return false;
   return ASSETS.every(asset => {
@@ -115,7 +123,7 @@ export function atBoundary(snapshot: BoundaryPrices | null, boundary: number): s
     const time = snapshot.observedAt?.[asset];
     return typeof price === 'bigint' && price > 0n && (legacy || (
       typeof time === 'number' && Number.isSafeInteger(time) && time >= boundary - rule.minutes * CANDLE_MS
-      && time < boundary && (time + 1) % CANDLE_MS === 0
+      && time < boundary && (time + 1) % (rule.candleMinutes * CANDLE_MS) === 0
     ));
   });
 }

@@ -11,9 +11,11 @@ function details(error: unknown): string {
   return [error.message, error.cause && details(error.cause)].filter(Boolean).join(' · ');
 }
 
-const hosts = ['data-api.binance.vision', 'api.binance.com', 'api.binance.us'];
-await Promise.all(hosts.map(async host => {
-  const url = `https://${host}/api/v3/klines?symbol=BNBUSDT&interval=1m&startTime=${close - 60_000}&endTime=${close - 1}&limit=1`;
+const probes = ['data-api.binance.vision', 'api.binance.com', 'api.binance.us'].map(host =>
+  new URL(`https://${host}/api/v3/klines?symbol=BNBUSDT&interval=1m&startTime=${close - 60_000}&endTime=${close - 1}&limit=1`));
+probes.push(new URL(`https://api.kraken.com/0/public/OHLC?pair=BNBUSD&interval=5&since=${close / 1000 - 600}`));
+await Promise.all(probes.map(async url => {
+  const host = url.hostname;
   try {
     const response = await fetch(url, {
       headers: { Origin: 'http://127.0.0.1:5173' },

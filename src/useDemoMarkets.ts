@@ -41,10 +41,10 @@ function useVenueLive(enabled: boolean, venue: SettlementVenue, now: number) {
   }, [enabled, venue]);
 
   const live = enabled && !liveError && lastLive && livePricesFresh(lastLive, now) ? lastLive : null;
-  return { live, unavailable: !live && (liveError || lastLive !== null) };
+  return { live, lastLive, unavailable: !live && (liveError || lastLive !== null) };
 }
 
-export function useDemoMarkets(page: 'markets' | 'portfolio' | 'analysis', timeframe: Timeframe) {
+export function useDemoMarkets(page: 'markets' | 'portfolio' | 'analysis', timeframe: Timeframe, enabled: boolean) {
   const [ledger, setLedger] = useState<DemoLedger | null>(null);
   const [now, setNow] = useState(Date.now);
   const [storageError, setStorageError] = useState('');
@@ -58,10 +58,13 @@ export function useDemoMarkets(page: 'markets' | 'portfolio' | 'analysis', timef
     }
   }
   const global = useVenueLive(
-    (page === 'markets' && currentVenue === 'Binance spot') || portfolioVenues.has('Binance spot'), 'Binance spot', now,
+    enabled && ((page === 'markets' && currentVenue === 'Binance spot') || portfolioVenues.has('Binance spot')), 'Binance spot', now,
   );
   const us = useVenueLive(
-    (page === 'markets' && currentVenue === 'Binance.US spot') || portfolioVenues.has('Binance.US spot'), 'Binance.US spot', now,
+    enabled && ((page === 'markets' && currentVenue === 'Binance.US spot') || portfolioVenues.has('Binance.US spot')), 'Binance.US spot', now,
+  );
+  const kraken = useVenueLive(
+    enabled && ((page === 'markets' && currentVenue === 'Kraken spot') || portfolioVenues.has('Kraken spot')), 'Kraken spot', now,
   );
 
   useEffect(() => {
@@ -75,6 +78,7 @@ export function useDemoMarkets(page: 'markets' | 'portfolio' | 'analysis', timef
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     const { signal } = controller;
     const channel = typeof BroadcastChannel === 'function' ? demoChannel() : null;
@@ -153,7 +157,7 @@ export function useDemoMarkets(page: 'markets' | 'portfolio' | 'analysis', timef
       clearTimeout(timer);
       channel?.close();
     };
-  }, []);
+  }, [enabled]);
 
   async function buy(id: string, tradeCount: number, budget: bigint, weights: number[], prediction: string) {
     const next = await demoTransaction(current => placeDemoTrade(
@@ -167,6 +171,8 @@ export function useDemoMarkets(page: 'markets' | 'portfolio' | 'analysis', timef
     }
   }
 
-  const { live, unavailable: liveUnavailable } = currentVenue === 'Binance spot' ? global : us;
-  return { ledger, now, storageError, feedErrors, live, liveUnavailable, globalLive: global.live, usLive: us.live, buy };
+  const venues = { 'Binance spot': global, 'Binance.US spot': us, 'Kraken spot': kraken };
+  const { live, lastLive, unavailable: liveUnavailable } = venues[currentVenue];
+  return { ledger, now, storageError, feedErrors, live, lastLive, liveUnavailable,
+    globalLive: global.live, usLive: us.live, krakenLive: kraken.live, buy };
 }

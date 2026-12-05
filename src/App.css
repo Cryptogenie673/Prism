@@ -955,3 +955,77 @@ html body {
   .wallet-connect { justify-items: start; }
   .wallet-help { text-align: left; max-width: none; }
 }
+
+.price-feed-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem .7rem;
+  margin: .65rem 0;
+}
+
+.price-feed-status small,
+.feed-recovery p,
+.practice-disclosure {
+  color: var(--muted);
+}
+
+.feed-recovery {
+  margin-top: .55rem;
+}
+
+.feed-recovery button {
+  margin: .5rem 0;
+  padding: .5rem .75rem;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  color: var(--accent);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.feed-recovery details {
+  font-size: .85rem;
+}
+
+.practice-page {
+  max-width: 1040px;
+}
+
+.practice-heading p {
+  max-width: 65ch;
+  margin-top: .45rem;
+}
+
+.practice-heading .practice-disclosure {
+  font-size: .85rem;
+}
+
+.practice-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.practice-card {
+  padding: clamp(1rem, 3vw, 1.6rem);
+}
+
+.practice-card .weight-row {
+  padding: .5rem 0;
+}
+
+.practice-card .amount-field {
+  margin-top: .7rem;
+}
+
+.practice-card .primary-button {
+  margin-top: 1rem;
+}
+
+@media (max-width: 730px) {
+  .practice-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

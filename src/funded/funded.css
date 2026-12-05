@@ -1,5 +1,6 @@
 .funded-switch {
   display: flex;
+  flex-wrap: wrap;
   gap: .5rem;
   max-width: 1200px;
   margin: 0 auto;

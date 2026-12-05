@@ -1,4 +1,4 @@
-// Market data for indicative quotes and exact Binance spot boundary candles.
+// Market data for indicative quotes and venue-locked settlement candles.
 import { ASSETS, type Asset } from "./assets.ts";
 import { CANDLE_MS, settlementVenues, venueRules, type BoundaryPrices, type SettlementVenue } from "./demoMarkets.ts";
 import { parseAmount } from "./tradeAmounts.ts";
@@ -9,19 +9,25 @@ const COINGECKO_IDS: Record<Asset, string> = {
 };
 const BINANCE = "https://data-api.binance.vision/api/v3";
 const BINANCE_US = "https://api.binance.us/api/v3";
-const candleHosts: Record<SettlementVenue, readonly string[]> = {
+const KRAKEN = "https://api.kraken.com/0/public";
+type BinanceVenue = Exclude<SettlementVenue, "Kraken spot">;
+const binanceHosts: Record<BinanceVenue, readonly string[]> = {
   "Binance spot": [BINANCE, "https://api.binance.com/api/v3"],
   "Binance.US spot": [BINANCE_US],
 };
+const krakenPairs: Record<Asset, { pair: string; alias?: string }> = {
+  SOL: { pair: "SOLUSD" }, BTC: { pair: "XBTUSD", alias: "XXBTZUSD" },
+  ETH: { pair: "ETHUSD", alias: "XETHZUSD" }, BNB: { pair: "BNBUSD" },
+};
 const cooldowns = new Map<string, { until: number; message: string }>();
-const SERVER_REQUEST_MS = 8_000;
-const BROWSER_REQUEST_MS = 6_000;
+const SERVER_REQUEST_MS = 5_000;
+const BROWSER_REQUEST_MS = 4_000;
 const MAX_PRICE_AGE_MS = 60_000;
 const CANDLE_PUBLICATION_MS = 2_000;
 const priceUnit = { label: "spot price", decimals: 8, max: 2n ** 64n - 1n };
 
 interface Observation { price: number; observedAt: number }
-type Feed = { source: "Binance" | "Binance.US"; quote: "USDT" } | { source: "CoinGecko"; quote: "USD" };
+type Feed = { source: "Binance" | "Binance.US"; quote: "USDT" } | { source: "Kraken" | "CoinGecko"; quote: "USD" };
 export type LivePrices = Feed & { prices: Record<Asset, number>; observedAt: Record<Asset, number> };
 
 function record(value: unknown): Record<string, unknown> {
@@ -101,13 +107,22 @@ async function request(url: string, signal?: AbortSignal): Promise<unknown> {
   }
 }
 
-async function binancePrices(assets: readonly Asset[], base: string, signal?: AbortSignal) {
+async function binancePricesFromHost(assets: readonly Asset[], base: string, signal?: AbortSignal) {
   return Promise.all(assets.map(async asset => {
     const payload = await request(`${base}/trades?symbol=${asset}USDT&limit=1`, signal);
     if (!Array.isArray(payload) || payload.length !== 1) throw new Error(`No trade for ${asset}`);
     const row = record(payload[0] as unknown);
     return observation(row.price, row.time);
   }));
+}
+
+async function binancePrices(assets: readonly Asset[], venue: BinanceVenue, signal?: AbortSignal) {
+  const errors: unknown[] = [];
+  for (const base of binanceHosts[venue]) {
+    try { return await binancePricesFromHost(assets, base, signal); }
+    catch (error) { signal?.throwIfAborted(); errors.push(error); }
+  }
+  throw new AggregateError(errors, errors.map(errorMessage).join(" · "));
 }
 
 async function coinGeckoPrices(assets: readonly Asset[], signal?: AbortSignal) {
@@ -121,17 +136,45 @@ async function coinGeckoPrices(assets: readonly Asset[], signal?: AbortSignal) {
   });
 }
 
+async function krakenRows(asset: Asset, path: string, params: URLSearchParams, signal?: AbortSignal): Promise<unknown[]> {
+  const { pair, alias } = krakenPairs[asset];
+  params.set("pair", pair);
+  const payload = record(await request(`${KRAKEN}/${path}?${params}`, signal));
+  if (!Array.isArray(payload.error)) throw new Error("Invalid Kraken exchange response");
+  if (payload.error.some(error => typeof error === "string" && /rate limit|throttled|too many requests/i.test(error))) {
+    const message = "Kraken rate limited this request";
+    cooldowns.set(new URL(KRAKEN).origin, { until: Date.now() + 15_000, message });
+    throw new Error(message);
+  }
+  if (payload.error.length) throw new Error("Kraken rejected the market data request");
+  const entries = Object.entries(record(payload.result)).filter(([key]) => key !== "last");
+  const [key, rows] = entries[0] ?? [];
+  if (entries.length !== 1 || (key !== pair && key !== alias) || !Array.isArray(rows)) {
+    throw new Error(`Invalid Kraken series for ${asset}/USD`);
+  }
+  return rows;
+}
+
+async function krakenPrices(assets: readonly Asset[], signal?: AbortSignal) {
+  return Promise.all(assets.map(async asset => {
+    const rows = await krakenRows(asset, "Trades", new URLSearchParams({ count: "1" }), signal);
+    const last = rows.at(-1);
+    if (!Array.isArray(last) || typeof last[2] !== "number") throw new Error(`No timestamped trade for ${asset}/USD`);
+    return observation(last[0], Math.floor(last[2] * 1000));
+  }));
+}
+
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 export async function fetchLivePrices(
   assets: readonly Asset[], signal?: AbortSignal, venue: SettlementVenue = "Binance spot"
 ): Promise<LivePrices> {
-  const us = venue === "Binance.US spot";
-  const exchange = us ? "Binance.US" : "Binance";
-  let source: Feed = { source: exchange, quote: "USDT" };
+  let source: Feed = venue === "Kraken spot" ? { source: "Kraken", quote: "USD" }
+    : { source: venue === "Binance.US spot" ? "Binance.US" : "Binance", quote: "USDT" };
+  const exchange = source.source;
   let observations: Observation[];
   try {
-    observations = await binancePrices(assets, us ? BINANCE_US : BINANCE, signal);
+    observations = venue === "Kraken spot" ? await krakenPrices(assets, signal) : await binancePrices(assets, venue, signal);
   } catch (binanceError) {
     signal?.throwIfAborted();
     try {
@@ -216,6 +259,36 @@ async function boundaryFrom(venue: SettlementVenue, host: string, boundary: numb
   };
 }
 
+async function krakenBoundary(boundary: number, signal?: AbortSignal): Promise<BoundaryPrices> {
+  const venue = "Kraken spot";
+  const { method, quote, candleMinutes } = venueRules[venue];
+  const interval = candleMinutes * CANDLE_MS;
+  if (boundary % interval !== 0) throw new Error("Kraken requires a five-minute UTC boundary");
+  const startSeconds = (boundary - interval) / 1_000;
+  const entries = await Promise.all(ASSETS.map(async asset => {
+    const rows = await krakenRows(asset, "OHLC", new URLSearchParams({
+      interval: String(candleMinutes), since: String(startSeconds - interval / 1_000),
+    }), signal);
+    // Kraken always appends the current, uncommitted bar. Only an exact traded bar before it counts.
+    const matches = rows.slice(0, -1).filter(row => Array.isArray(row) && row[0] === startSeconds);
+    const row = matches[0];
+    const uncommitted = rows.at(-1);
+    if (!Array.isArray(uncommitted) || !Number.isSafeInteger(uncommitted[0]) || uncommitted[0] < boundary / 1_000
+      || matches.length !== 1 || !Array.isArray(row) || typeof row[4] !== "string"
+      || !Number.isSafeInteger(row[7]) || row[7] <= 0) {
+      throw new Error(`No committed traded candle for ${asset}/USD at the required boundary`);
+    }
+    const price = parseAmount(row[4], priceUnit);
+    if (price <= 0n) throw new Error(`Invalid Kraken candle for ${asset}/USD`);
+    return [asset, price] as const;
+  }));
+  return {
+    boundary, venue, quote, method,
+    prices: Object.fromEntries(entries) as Record<Asset, bigint>,
+    observedAt: Object.fromEntries(ASSETS.map(asset => [asset, boundary - 1])) as Record<Asset, number>,
+  };
+}
+
 export function isPublishedBoundary(boundary: number, now = Date.now()) {
   return Number.isSafeInteger(boundary) && boundary >= CANDLE_MS
     && boundary % CANDLE_MS === 0 && boundary + CANDLE_PUBLICATION_MS <= now;
@@ -227,7 +300,15 @@ export async function fetchBoundaryPrices(
   if (!isPublishedBoundary(boundary)) throw new Error("Waiting for the previous UTC minute candle to close and publish.");
   const errors: Error[] = [];
   for (const source of venue ? [venue] : settlementVenues) {
-    for (const host of candleHosts[source]) {
+    if (source === "Kraken spot") {
+      try { return await krakenBoundary(boundary, signal); }
+      catch (error) {
+        signal?.throwIfAborted();
+        errors.push(new Error(`Kraken spot: ${errorMessage(error)}`, { cause: error }));
+      }
+      continue;
+    }
+    for (const host of binanceHosts[source]) {
       try {
         return await boundaryFrom(source, host, boundary, signal);
       } catch (error) {
