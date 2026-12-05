@@ -2,6 +2,8 @@
 
 Updated 5 December 2026, Africa/Lagos. The private GitHub repository is [fuzzy-markets/fuzzy-markets](https://github.com/fuzzy-markets/fuzzy-markets). Project owners are Cryptogenie673 and pabloab1. The team’s submission deadline is **Tuesday, 8 December 2026 at 4:00 p.m. ET (10:00 p.m. WAT)**, as recorded in the collaborator handoff. Confirm it in the submission portal.
 
+See the [Devnet URL preflight record](DEVNET_PREFLIGHT_STATUS.md) for the latest runner and hosted-build status.
+
 **Start here.** Use `release-candidate` for product review, PR #8 for Devnet smoke readiness, and PR #9 for the product-reliability changes. The two draft PRs are separate branches from the same release candidate. **The live funded smoke test is still blocked.** The payer is funded and the deployed binary matches, but the original signing files and the dedicated Helius credential are unavailable in the audited agent environment. Obtain explicit owner approval before submitting any Devnet transaction.
 
 ## Product and architecture
