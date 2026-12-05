@@ -8,7 +8,8 @@ The virtual-credit-only Preview is Ready. A deployment-specific build command om
 | --- | --- |
 | Approved commit | `039c9a6d88e3f15d786bcfff91f8d408ea84a785` |
 | Target | Existing `fuzzy-markets` Vercel project, Preview |
-| Preview URL | [Open Preview](https://fuzzy-markets-m7zo9shrb-fuzzy-markets.vercel.app/) · `dpl_GrrcPAuy3Qp2WiYEhJkLvZRyFMt2` · Ready |
+| Preview URL | [Base Preview URL](https://fuzzy-markets-m7zo9shrb-fuzzy-markets.vercel.app/) · `dpl_GrrcPAuy3Qp2WiYEhJkLvZRyFMt2` · Ready |
+| Judge access | The owner opened the Vercel shareable Preview link in an Incognito window without signing in. The share URL and token are omitted from this record. |
 | Manual source snapshot | 79 tracked files from the approved commit. Git archive SHA-256 `08e706098a0c622a52a46a8c499af53b7a6a756d649963fe5771853896e8f1c4`. Archive excludes Git metadata, local environment files, and wallet files. |
 | Production baseline | The production alias pointed to Ready deployment `dpl_13Wkzvb4SZQ7JSadNxfnVfC8d7YN` before and after Preview creation. |
 | Hosted validation | The authenticated connector received HTTP 200 for the page, JavaScript, current Binance and Kraken prices, and exact candle boundaries. Direct Cloud browser navigation failed at the network tunnel. |
@@ -26,7 +27,7 @@ For the 23:10–23:15 WAT window on 5 December 2026, each venue returned the sam
 
 The next window, **23:15–23:20 WAT**, was also followed through its real close. At 23:19:10 WAT the test opened each isolated virtual ledger with its hosted opening snapshot and placed the same 10-credit prediction (SOL 100%, ETH 60%). Vercel returned the closing snapshots at 23:20:13 and 23:20:18 WAT, respectively. Both venues selected SOL. Each ledger credited **23.72 credits** and ended at **1,013.72 credits**. Reapplying the closing snapshot produced no second credit. [Hosted price observations](evidence/preview-039c9a6-hosted-prices.json)
 
-This verifies settlement with live exchange data acquired through the hosted API. The Cloud browser could not open the hosted page. The desktop and mobile screenshots below are the separate local baseline. For external judging, confirm the intended reviewers can open the protected Preview link from their accounts before submitting it.
+This verifies settlement with live exchange data acquired through the hosted API. The Cloud browser could not open the hosted page. The owner separately confirmed clean-browser access using the shareable link. The desktop and mobile screenshots below are the local baseline. Use the tested shareable link in the organizer's demo field and repeat the Incognito check immediately before submission. [Submission checklist](HACKATHON_SUBMISSION_CHECKLIST.md)
 
 ## Verify credentials before a future funded Preview
 

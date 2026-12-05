@@ -15,4 +15,4 @@ Checked 5 December 2026 (Africa/Lagos), following the [collaborator’s agent in
 
 Preserve the completed journal. The verified Windows PC remains available for future approved operations. In a new session, use the local secret manager or the [masked PowerShell setup](AGENT_HANDOFF.md#windows-runner-setup) to inject `DEVNET_SMOKE_RPC_URL` into the current process. Keep the runner credential separate from Vercel and share only the verification outcome.
 
-Remaining release gates are the approved Preview and its hosted feed checks, the submission-portal deadline, and separate explicit approval for any Devnet deployment or program upgrade. Keep PRs #8 and #9 as drafts. Independent reconciliation was read-only.
+The approved virtual-credit Preview and hosted feed checks are complete. The remaining submission gates are in the [hackathon checklist](HACKATHON_SUBMISSION_CHECKLIST.md). Any Devnet deployment or program upgrade still requires separate explicit approval. Keep PRs #8 and #9 as drafts. Independent reconciliation was read-only.
