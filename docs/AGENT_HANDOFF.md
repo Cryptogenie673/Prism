@@ -4,7 +4,7 @@ Updated 5 December 2026, Africa/Lagos. The private GitHub repository is [fuzzy-m
 
 See the [Devnet URL preflight record](DEVNET_PREFLIGHT_STATUS.md) for the latest runner and hosted-build status.
 
-**Start here.** Use `release-candidate` for product review, PR #8 for Devnet smoke readiness, and PR #9 for the product-reliability changes. The two draft PRs are separate branches from the same release candidate. **The live funded smoke test is still blocked.** The payer is funded and the deployed binary matches, but the original signing files and the dedicated Helius credential are unavailable in the audited agent environment. Obtain explicit owner approval before submitting any Devnet transaction.
+**Start here.** Use `release-candidate` for product review, PR #8 for Devnet smoke readiness, and PR #9 for the product-reliability changes. The two draft PRs are separate branches from the same release candidate. The owner verified the dedicated Helius endpoint from Windows using the read-only `getGenesisHash` call. Use the owner’s Windows PC for the remaining preflight. **The live funded smoke test is still blocked** on signer custody, the Windows artifact and journal checks, and explicit owner approval.
 
 ## Product and architecture
 
@@ -95,13 +95,58 @@ The four-outcome seed is **1,386,294,362 lamports**. Using the sampled fees and 
 | --- | --- |
 | Original deployment payer `fuzzy-devnet-deploy.json` | Have the owner retrieve the existing file from approved private custody and mount it for the execution identity. Derive the public key locally and compare it to the pinned authority above. |
 | Original `smoke-sponsor.json`, `smoke-winner.json`, `smoke-loser.json` | Retrieve from the original operator’s approved backup or secret store. Match each derived public key to the original operator’s public-address inventory or prior records. The script verifies that the four identities are distinct. The audited environment had none of the four files. |
-| Helius Devnet access | The owner reports creating the dedicated endpoint. Inject its HTTPS URL as `DEVNET_SMOKE_RPC_URL` in the chosen execution environment. It was absent from the audited process. Confirm the Helius hostname is reachable from the runner and that the endpoint reports the pinned Devnet genesis. Use a trusted runner or ask the owner to allow the specific hostname if Cloud egress blocks it. The public Devnet RPC suffices for read-only verification. |
+| Helius Devnet access | Owner-reported PowerShell verification matched the pinned genesis on 5 December 2026. Use the owner’s Windows PC as the runner. Inject `DEVNET_SMOKE_RPC_URL` for the current process and repeat the read-only check with Node.js before the smoke test. Cloud egress to Helius remains blocked. |
 | Release binary and journal | Set `DEVNET_SMOKE_PROGRAM_BINARY` if the matching artifact is outside `target/deploy/fuzzy_markets.so`. Recover and preserve any prior journal and its market history. Put `DEVNET_SMOKE_JOURNAL_PATH` in a durable owner-only directory if the key mount is read-only or temporary. |
 | Authorization | Get explicit approval to broadcast the bounded Devnet lifecycle with those exact identities and the reviewed PR #8 revision. A funded wallet and a configured endpoint are prerequisites. Neither constitutes execution approval. |
 
 Use `DEVNET_SMOKE_WALLET_DIR` to point the script to the private wallet directory, or use the ignored `wallets/` directory. On POSIX use an owner-only directory (mode `0700`) and regular owner-owned files (mode `0600`). Windows users should restrict both directory and file ACLs to the operator account. Display public keys only with `solana-keygen pubkey <file>`. Do not generate replacements for existing identities or put private keys, seed phrases, or credential-bearing URLs in chat, Git, screenshots, shell history, or logs.
 
 The owner reports configuring all five Vercel values for Production and Preview. The values to check on any later **approved** hosted build are `VITE_FUNDED_NETWORK=devnet`, `VITE_DEVNET_RPC`, `VITE_FUNDED_DEVNET_GENESIS`, `VITE_FUNDED_DEVNET_PROGRAM_SHA256`, and `VITE_FUNDED_DEVNET_UPGRADE_AUTHORITY`. Use the pins above. Vite exposes `VITE_*` values to the browser. A browser-exposed Devnet endpoint needs its own restricted key and quota. Keep the smoke runner credential separate and private. Settings being present does not establish that a deployed build uses them. Production remains out of scope.
+
+## Windows runner setup
+
+Use a private local PowerShell window under the account that controls the Windows checkout and signing files. Prefer the owner’s approved secret manager if it can launch a process with `DEVNET_SMOKE_RPC_URL` injected. Keep the variable process-scoped. The child `node` or `npm.cmd` process inherits it. For a one-off preflight without a secret-manager integration, the following masked prompt sets the variable only for the read-only check and clears it afterward. Run it in a fresh shell with verbose logging and transcription off. Enter the endpoint only at the prompt.
+
+```powershell
+$rpcSecret = Read-Host 'Dedicated Helius Devnet HTTPS endpoint' -AsSecureString
+$rpcPointer = [IntPtr]::Zero
+try {
+    $rpcPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($rpcSecret)
+    $env:DEVNET_SMOKE_RPC_URL = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($rpcPointer)
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($rpcPointer)
+    $rpcPointer = [IntPtr]::Zero
+
+    @'
+try {
+  const url = new URL(process.env.DEVNET_SMOKE_RPC_URL);
+  if (url.protocol !== 'https:' || url.hostname !== 'devnet.helius-rpc.com'
+    || url.username || url.password) throw new Error();
+  const response = await fetch(url, {
+    method: 'POST',
+    redirect: 'error',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getGenesisHash' }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw new Error();
+  const { result } = await response.json();
+  if (result !== 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG') throw new Error();
+  console.log('Dedicated RPC verified as Devnet');
+} catch {
+  console.error('Dedicated RPC verification failed');
+  process.exitCode = 1;
+}
+'@ | node --input-type=module
+} finally {
+    if ($rpcPointer -ne [IntPtr]::Zero) {
+        [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($rpcPointer)
+    }
+    $rpcSecret.Dispose()
+    Remove-Item Env:DEVNET_SMOKE_RPC_URL -ErrorAction SilentlyContinue
+}
+```
+
+Before requesting approval, stage the four original keypair files under private Windows ACLs, bring over the matching release binary and verify its hash, and point `DEVNET_SMOKE_JOURNAL_PATH` at the persistent private journal location. Recover and reconcile any earlier attempt. Once the owner explicitly authorizes the smoke test, inject the endpoint again in a new private process for that run and clear it afterward. Keep the endpoint out of source files, persistent environment settings, and command arguments.
 
 ## Resume the Devnet smoke test
 
@@ -158,7 +203,7 @@ The owner reports configuring all five Vercel values for Production and Preview.
 
 ## Before submission
 
-1. **Unblock the original wallets and dedicated RPC.** Reverify the artifact and payer. Seek the bounded Devnet approval only after the readiness checklist passes. Keep the credit-only demo and offline Practice flow available as the fallback.
+1. **Prepare the Windows smoke runner.** Recover the original wallets and journal, check the release artifact and payer, and confirm Node.js can use the dedicated RPC. Seek bounded Devnet approval only after preflight passes. Keep the credit-only demo and offline Practice flow available as the fallback.
 2. **Verify hosted feeds on an approved Preview.** From an intended Vercel region if available, test the same-origin routes for fresh current prices and matching real opening and closing candles, then complete an actual five-minute settlement. Verify the normal Binance path and the Kraken fallback independently, plus stale or missing evidence and refund behavior. The existing project is on Hobby. No release-candidate deployment was found during the audit. Coordinate Preview access separately from production.
 3. **Rehearse the judge flow and record evidence.** Show a weighted prediction, trade-driven implied odds, settlement and Portfolio P&L. Show funded fee and rent disclosure on a local validator or an approved Devnet run. Demonstrate the wallet-free offline flow on desktop and mobile. Capture a short demo and update the submission with verified results and the sponsor-resolution trust model.
 4. **Review the drafts and pick one candidate.** Coordinate with both owners on PR #8 and PR #9, review compatibility with PRs #4–#7, and run the combined regression suite on any approved integration branch. Keep production and `combined-app` in place.
