@@ -4,7 +4,7 @@ Updated 5 December 2026, Africa/Lagos. The private GitHub repository is [fuzzy-m
 
 See the [Devnet URL preflight record](DEVNET_PREFLIGHT_STATUS.md) for the latest runner and hosted-build status.
 
-**Start here.** Use `release-candidate` for product review, PR #8 for Devnet smoke readiness, and PR #9 for the product-reliability changes. The two draft PRs are separate branches from the same release candidate. The owner verified the dedicated Helius endpoint from Windows using the read-only `getGenesisHash` call. Use the owner’s Windows PC for the remaining preflight. **The live funded smoke test is still blocked** on signer custody, the Windows artifact and journal checks, and explicit owner approval.
+**Start here.** Use `release-candidate` for product review, PR #8 for Devnet smoke readiness, and PR #9 for the product-reliability changes. The two draft PRs are separate branches from the same release candidate. **The owner’s Windows PC is verified for RPC connectivity.** The owner confirmed that Node.js inherited `DEVNET_SMOKE_RPC_URL` and matched the pinned Devnet genesis with a read-only `getGenesisHash` call. **The live funded smoke test is still blocked** on signer custody, the Windows artifact and journal checks, and explicit owner approval.
 
 ## Product and architecture
 
@@ -95,7 +95,7 @@ The four-outcome seed is **1,386,294,362 lamports**. Using the sampled fees and 
 | --- | --- |
 | Original deployment payer `fuzzy-devnet-deploy.json` | Have the owner retrieve the existing file from approved private custody and mount it for the execution identity. Derive the public key locally and compare it to the pinned authority above. |
 | Original `smoke-sponsor.json`, `smoke-winner.json`, `smoke-loser.json` | Retrieve from the original operator’s approved backup or secret store. Match each derived public key to the original operator’s public-address inventory or prior records. The script verifies that the four identities are distinct. The audited environment had none of the four files. |
-| Helius Devnet access | Owner-reported PowerShell verification matched the pinned genesis on 5 December 2026. Use the owner’s Windows PC as the runner. Inject `DEVNET_SMOKE_RPC_URL` for the current process and repeat the read-only check with Node.js before the smoke test. Cloud egress to Helius remains blocked. |
+| Helius Devnet access | Verified on the owner’s Windows PC on 5 December 2026. The owner reported that both PowerShell and Node.js matched the pinned genesis. Node.js used the process-scoped `DEVNET_SMOKE_RPC_URL` and returned `Dedicated RPC verified as Devnet`. Inject the secret again for a new session. Cloud egress to Helius remains blocked. |
 | Release binary and journal | Set `DEVNET_SMOKE_PROGRAM_BINARY` if the matching artifact is outside `target/deploy/fuzzy_markets.so`. Recover and preserve any prior journal and its market history. Put `DEVNET_SMOKE_JOURNAL_PATH` in a durable owner-only directory if the key mount is read-only or temporary. |
 | Authorization | Get explicit approval to broadcast the bounded Devnet lifecycle with those exact identities and the reviewed PR #8 revision. A funded wallet and a configured endpoint are prerequisites. Neither constitutes execution approval. |
 
@@ -203,7 +203,7 @@ Before requesting approval, stage the four original keypair files under private 
 
 ## Before submission
 
-1. **Prepare the Windows smoke runner.** Recover the original wallets and journal, check the release artifact and payer, and confirm Node.js can use the dedicated RPC. Seek bounded Devnet approval only after preflight passes. Keep the credit-only demo and offline Practice flow available as the fallback.
+1. **Finish preflight on the verified Windows runner.** Recover the original wallets and journal, check the release artifact and payer, and refresh the fee estimates. Seek bounded Devnet approval only after preflight passes. Keep the credit-only demo and offline Practice flow available as the fallback.
 2. **Verify hosted feeds on an approved Preview.** From an intended Vercel region if available, test the same-origin routes for fresh current prices and matching real opening and closing candles, then complete an actual five-minute settlement. Verify the normal Binance path and the Kraken fallback independently, plus stale or missing evidence and refund behavior. The existing project is on Hobby. No release-candidate deployment was found during the audit. Coordinate Preview access separately from production.
 3. **Rehearse the judge flow and record evidence.** Show a weighted prediction, trade-driven implied odds, settlement and Portfolio P&L. Show funded fee and rent disclosure on a local validator or an approved Devnet run. Demonstrate the wallet-free offline flow on desktop and mobile. Capture a short demo and update the submission with verified results and the sponsor-resolution trust model.
 4. **Review the drafts and pick one candidate.** Coordinate with both owners on PR #8 and PR #9, review compatibility with PRs #4–#7, and run the combined regression suite on any approved integration branch. Keep production and `combined-app` in place.
