@@ -1,0 +1,430 @@
+/* Video-driven redesign layer.
+   Lessons applied: design for the decision not the data, live per-option feedback,
+   fewer taps, deliberate attention hierarchy, calm card aesthetic.
+   Loaded last so it wins the cascade. P&L stays green-up / red-down. */
+
+:root {
+  --accent: #8b6cff;          /* confident violet focal accent */
+  --accent-soft: #a891ff;
+  --accent-ink: #0e0a1f;
+  --surface-2: #191d26;
+  --surface-3: #202532;
+  --radius-card: 16px;
+  --radius-pill: 999px;
+  --ring: 0 0 0 3px rgba(139, 108, 255, 0.28);
+  --card-shadow: 0 1px 0 rgba(255,255,255,0.03) inset, 0 18px 40px rgba(0,0,0,0.28);
+}
+
+html[data-theme='light'] {
+  --accent: #6d49e0;
+  --accent-soft: #8a6bef;
+  --surface-2: #ffffff;
+  --surface-3: #f1f0fb;
+}
+
+/* ---- Canvas & typography ---- */
+.app-shell {
+  background:
+    radial-gradient(1100px 460px at 78% -8%, rgba(139, 108, 255, 0.12), transparent 70%),
+    radial-gradient(760px 420px at 8% 4%, rgba(80, 200, 180, 0.06), transparent 70%),
+    var(--bg);
+  font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+.app-shell h1 {
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  background: linear-gradient(92deg, var(--text-h), var(--accent-soft));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* ---- Navbar: quieter, pill navigation ---- */
+.navbar {
+  gap: 28px;
+  border-bottom-color: rgba(139, 108, 255, 0.14);
+  backdrop-filter: blur(8px);
+}
+
+.brand {
+  letter-spacing: -2px;
+  text-shadow: 0 0 24px rgba(139, 108, 255, 0.35);
+}
+
+.nav-links {
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+}
+
+.nav-links button {
+  min-height: 36px;
+  padding: 8px 18px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+}
+
+.nav-links button.nav-active {
+  border: 0;
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 6px 18px rgba(139, 108, 255, 0.3);
+}
+
+/* ---- Buttons & focus ---- */
+.app-shell button {
+  border-radius: 10px;
+  transition: transform 120ms ease, background 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.app-shell button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--accent);
+}
+
+.app-shell button:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.app-shell button:focus-visible,
+.app-shell input:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+.app-shell .primary-button {
+  min-height: 52px;
+  border: 0;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--accent), var(--accent-soft));
+  color: var(--accent-ink);
+  font-size: 15px;
+  box-shadow: 0 10px 26px rgba(139, 108, 255, 0.34);
+}
+
+html[data-theme='light'] .app-shell .primary-button {
+  color: #fff;
+}
+
+.app-shell .primary-button:hover:not(:disabled) {
+  background: linear-gradient(135deg, var(--accent-soft), var(--accent));
+  box-shadow: 0 14px 30px rgba(139, 108, 255, 0.45);
+}
+
+/* ---- Decision strip: live odds at a glance (design for the decision) ---- */
+.decision-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 22px;
+}
+
+.decision-card {
+  position: relative;
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 14px 16px 13px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: linear-gradient(155deg, var(--surface-2), var(--surface));
+  box-shadow: var(--card-shadow);
+  overflow: hidden;
+}
+
+.decision-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: linear-gradient(var(--accent), transparent);
+  opacity: 0.7;
+}
+
+.decision-card-asset {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.decision-card-odds {
+  color: var(--text-h);
+  font-size: 26px;
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.decision-card-sub {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.decision-card .probability-track {
+  margin-top: 7px;
+}
+
+/* ---- Decision-first layout: builder is the hero, data is secondary ---- */
+.trading-layout {
+  grid-template-columns: minmax(380px, 448px) minmax(0, 1fr);
+  align-items: start;
+}
+
+.trade-panel {
+  order: -1;
+  position: sticky;
+  top: 16px;
+  padding: 24px;
+  border-color: rgba(139, 108, 255, 0.32);
+  border-radius: var(--radius-card);
+  background:
+    linear-gradient(160deg, rgba(139, 108, 255, 0.09), transparent 42%),
+    var(--surface);
+  box-shadow: var(--card-shadow);
+}
+
+.trade-panel > h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 22px;
+  letter-spacing: -0.03em;
+}
+
+.trade-panel > h2::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 5px rgba(139, 108, 255, 0.16);
+}
+
+.market-content {
+  gap: 16px;
+}
+
+/* ---- Refined cards ---- */
+.chart-card,
+.outcomes-card,
+.position-card,
+.analysis-card {
+  border-color: var(--border);
+  border-radius: var(--radius-card);
+  background: linear-gradient(165deg, var(--surface-2), var(--surface));
+  box-shadow: var(--card-shadow);
+  padding: 20px 22px;
+}
+
+.chart-card h3,
+.outcomes-card h3,
+.analysis-card h3 {
+  color: var(--text-h);
+  letter-spacing: -0.01em;
+}
+
+.section-heading small {
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  color: var(--muted);
+}
+
+/* Empty chart reads as a calm “no activity yet” state, not a broken graph */
+.probability-chart {
+  opacity: 0.72;
+  border-radius: 10px;
+}
+
+/* ---- Mode switch & quick presets: fewer taps ---- */
+.mode-switch {
+  border-radius: 12px;
+  padding: 4px;
+}
+
+.mode-switch button.active-mode {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 6px 16px rgba(139, 108, 255, 0.3);
+}
+
+html[data-theme='light'] .mode-switch button.active-mode {
+  color: #fff;
+}
+
+.quick-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+
+.quick-presets button {
+  min-height: 34px;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  border-color: var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.quick-presets button:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+/* ---- Outcome selection: clear state, larger tap targets ---- */
+.selection-row {
+  border-radius: 12px;
+  transition: border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
+}
+
+.selected-row {
+  border-color: var(--accent);
+  background: linear-gradient(120deg, rgba(139, 108, 255, 0.14), rgba(139, 108, 255, 0.03));
+  box-shadow: 0 0 0 1px rgba(139, 108, 255, 0.25);
+}
+
+.selected-row .selection-button {
+  color: var(--accent-soft);
+}
+
+html[data-theme='light'] .selected-row .selection-button {
+  color: var(--accent);
+}
+
+.trade-panel input[type="range"] {
+  accent-color: var(--accent);
+}
+
+/* ---- Prediction value: the decision headline ---- */
+.prediction-summary {
+  border-radius: 12px;
+  padding: 16px 18px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.prediction-value {
+  color: var(--accent-soft);
+  font-size: 34px;
+}
+
+html[data-theme='light'] .prediction-value {
+  color: var(--accent);
+}
+
+/* ---- Live “what you win” payout matrix is the decision aid ---- */
+.payout-preview {
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.total-cost strong {
+  color: var(--accent-soft);
+}
+
+html[data-theme='light'] .total-cost strong {
+  color: var(--accent);
+}
+
+/* ---- Tables: calmer, scannable ---- */
+.market-price-table th,
+.market-price-table td {
+  padding: 10px 6px;
+  border-bottom-color: rgba(139, 108, 255, 0.1);
+}
+
+.market-price-table thead th {
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* P&L semantics preserved: green up, red down */
+.up, .pnl-up { color: #4fd08a !important; }
+.down, .pnl-down { color: #ff6b6b !important; }
+
+/* ---- Guided tour: less boxy, more welcoming ---- */
+.guided-tour {
+  border-radius: var(--radius-card);
+  background: linear-gradient(135deg, rgba(139, 108, 255, 0.12), rgba(139, 108, 255, 0));
+}
+
+.guided-tour .section-heading h2 {
+  color: var(--text-h);
+}
+
+/* ---- Feed status pills ---- */
+.price-feed-status {
+  border-radius: var(--radius-pill);
+}
+
+/* ---- Footer ---- */
+.footer {
+  border-top: 1px solid var(--border);
+  padding-top: 18px;
+  margin-top: 8px;
+}
+
+/* ---- Responsive ---- */
+@media (max-width: 1040px) {
+  .trading-layout {
+    grid-template-columns: minmax(340px, 400px) minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 900px) {
+  .trading-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .trade-panel {
+    position: static;
+  }
+
+  .decision-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .decision-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .decision-card {
+    padding: 12px;
+  }
+
+  .decision-card-odds {
+    font-size: 22px;
+  }
+
+  .app-shell h1 {
+    font-size: 26px;
+  }
+
+  .quick-presets button {
+    flex: 1 1 auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell button,
+  .selected-row,
+  .decision-card {
+    transition: none;
+  }
+}

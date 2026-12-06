@@ -236,6 +236,19 @@ function App({ onPractice, pauseFeeds }: { onPractice: () => void; pauseFeeds: b
                 <details><summary>Why is trading paused?</summary><p>{openingIssue}</p></details>
               </div>}
               {storageError && <p role="alert">{storageError}</p>}
+
+              <div className="decision-strip" aria-label="Odds at a glance">
+                {outcomes.map((outcome, i) => (
+                  <div className="decision-card" key={outcome}>
+                    <span className="decision-card-asset">{outcome}</span>
+                    <strong className="decision-card-odds">{(prices[i] * 100).toFixed(1)}%</strong>
+                    <span className="decision-card-sub">{names[i]}</span>
+                    <div className="probability-track">
+                      <div style={{ width: `${prices[i] * 100}%`, background: colors[i] }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
 
             <div className="trading-layout">
@@ -402,6 +415,12 @@ function App({ onPractice, pauseFeeds }: { onPractice: () => void; pauseFeeds: b
                     ? 'Select one or more outcomes.'
                     : 'Customize your payout for each outcome.'}
                 </p>
+
+                <div className="quick-presets" aria-label="Quick presets">
+                  <button type="button" disabled={placing} onClick={() => { setMode('standard'); setWeights([1, 0, 0, 0]); setTradeError(''); }}>Just SOL</button>
+                  <button type="button" disabled={placing} onClick={() => { setMode('standard'); setWeights([1, 1, 1, 1]); setTradeError(''); }}>Spread evenly</button>
+                  <button type="button" disabled={placing} onClick={() => { setWeights([0, 0, 0, 0]); setTradeError(''); }}>Clear picks</button>
+                </div>
 
                 <div className="exposure-strip" aria-label="Exposure by outcome">
                   {outcomes.map((outcome, i) => weights[i] > 0
