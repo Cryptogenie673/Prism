@@ -8,6 +8,8 @@ const modelOddsLabel = (probability: number) =>
 const modelCredits = (cents: number | null) =>
   cents === null ? 'Unavailable' : `${formatCredits(BigInt(Math.round(cents)))} credits`;
 
+const pnlClass = (value: bigint) => value > 0n ? 'pnl-up' : value < 0n ? 'pnl-down' : '';
+
 export default function PredictionRiskPanel({ charge, payouts, marketOdds, modelOdds, quotedOdds, expired = false }: {
   charge: bigint;
   payouts: readonly bigint[];
@@ -22,8 +24,11 @@ export default function PredictionRiskPanel({ charge, payouts, marketOdds, model
       <span>Maximum possible loss</span><strong>{formatCredits(risk.maxLoss)} credits</strong>
     </div>
     <div className="summary-row">
-      <span>Maximum potential profit</span><strong>{formatCredits(risk.maxProfit)} credits</strong>
+      <span>Maximum potential profit</span><strong className="pnl-up">{formatCredits(risk.maxProfit)} credits</strong>
     </div>
+    {quotedOdds && <div className="summary-row">
+      <span>Market-implied odds are set by trades</span><strong>live</strong>
+    </div>}
     <table className="demo-quote-table">
       <caption>{quotedOdds ? 'If this trade executes (credits)' : 'If the market settles with a winner (credits)'}</caption>
       <thead><tr><th scope="col">Winner</th>{quotedOdds && <th scope="col">LMSR after buy</th>}
@@ -32,7 +37,7 @@ export default function PredictionRiskPanel({ charge, payouts, marketOdds, model
         <th scope="row">{asset}</th>
         {quotedOdds && <td>{(quotedOdds[index] * 100).toFixed(2)}%</td>}
         <td>{formatCredits(payouts[index])}</td>
-        <td>{formatCredits(risk.net[index])}</td>
+        <td className={pnlClass(risk.net[index])}>{formatCredits(risk.net[index])}</td>
       </tr>)}</tbody>
     </table>
     <details className="helper-details">

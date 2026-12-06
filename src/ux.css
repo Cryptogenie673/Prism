@@ -1,0 +1,219 @@
+/* UX enhancement layer — additive styles for the simulation sandbox, onboarding,
+   payout colouring, equity and settlement views, and responsive/a11y polish. */
+
+:root {
+  --pnl-up: #c5f36b;
+  --pnl-down: #ef4444;
+  --radius-lg: 14px;
+  --radius-md: 9px;
+  --shadow-card: 0 12px 30px rgba(0, 0, 0, 0.18);
+}
+
+html[data-theme='light'] {
+  --bg: #f6f7f4;
+  --surface: #ffffff;
+  --border: #dfe4dc;
+  --text: #2b2f36;
+  --text-h: #16191d;
+  --muted: #5d6672;
+  --accent: #6a9f14;
+  --pnl-up: #3f8a1f;
+  --pnl-down: #c0392b;
+  color-scheme: light;
+}
+
+html[data-theme='light'] .app-shell button,
+html[data-theme='light'] .mode-switch,
+html[data-theme='light'] .selection-row,
+html[data-theme='light'] .amount-field input,
+html[data-theme='light'] .inline-stake,
+html[data-theme='light'] .stat,
+html[data-theme='light'] .compare-box,
+html[data-theme='light'] .hedge-box,
+html[data-theme='light'] .verdict,
+html[data-theme='light'] .payoff-chart {
+  background: #f6f7f4;
+}
+
+html[data-theme='light'] .nav-links button.nav-active,
+html[data-theme='light'] .asset-icon,
+html[data-theme='light'] .market-status,
+html[data-theme='light'] .mode-switch button.active-mode {
+  background: #eef2e9;
+}
+
+html[data-theme='light'] .chart-legend span,
+html[data-theme='light'] .market-status {
+  color: #47505c;
+}
+
+html[data-theme='light'] .app-shell .primary-button {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+html[data-theme='light'] .app-shell .primary-button:hover:not(:disabled) {
+  background: #568a0e;
+  border-color: #568a0e;
+}
+
+.pnl-up { color: var(--pnl-up) !important; }
+.pnl-down { color: var(--pnl-down) !important; }
+
+.simulation-badge {
+  border-color: #6a9f14;
+  color: var(--pnl-up);
+  background: rgba(106, 159, 20, 0.1);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* Guided tour */
+.guided-tour {
+  margin-bottom: 22px;
+  padding: 20px 22px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(135deg, rgba(197, 243, 107, 0.09), rgba(197, 243, 107, 0));
+}
+.guided-tour ol {
+  margin: 12px 0 16px;
+  padding-left: 20px;
+}
+.guided-tour li {
+  margin: 8px 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.guided-tour strong { color: var(--text-h); }
+.guided-tour .tour-start { margin-top: 4px; }
+
+/* Exposure strip */
+.exposure-strip {
+  display: flex;
+  min-height: 10px;
+  margin: 12px 0;
+  gap: 2px;
+  overflow: hidden;
+  border-radius: 999px;
+}
+.exposure-strip span {
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  padding: 1px 6px;
+  color: #10150b;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* Quick amount chips */
+.amount-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0;
+}
+.amount-quick button {
+  min-height: 34px;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+/* Feedback toast */
+.trade-feedback {
+  margin: 10px 0 !important;
+  padding: 10px 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: rgba(197, 243, 107, 0.08);
+  color: var(--text-h) !important;
+  font-weight: 600;
+}
+
+/* How it works */
+.how-it-works,
+.settlement-details,
+.chart-data,
+.sim-history {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.how-it-works summary,
+.settlement-details summary,
+.chart-data summary,
+.sim-history summary {
+  cursor: pointer;
+  color: var(--text-h);
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 32px;
+}
+.how-it-works p { margin-top: 10px; }
+.sim-history ul { margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 12px; }
+.sim-last-result { margin-top: 14px; color: var(--muted); font-size: 12px; }
+
+.secondary-button {
+  width: 100%;
+  min-height: 42px;
+  margin-top: 14px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-h);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Equity curve */
+.equity-card { margin-bottom: 18px; }
+.equity-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+.equity-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius-md);
+}
+.equity-area { fill: rgba(197, 243, 107, 0.12); }
+.equity-line { stroke: var(--pnl-up); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.settlement-table caption { text-align: left; color: var(--muted); }
+
+/* Theme toggle */
+.theme-toggle { margin-left: auto; }
+
+/* Focus visibility for the new interactive summaries */
+.how-it-works summary:focus-visible,
+.settlement-details summary:focus-visible,
+.chart-data summary:focus-visible,
+.sim-history summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+@media (max-width: 600px) {
+  .guided-tour { padding: 16px; }
+  .amount-quick button { flex: 1 1 auto; }
+  .exposure-strip span { min-width: 18px; padding: 1px 4px; font-size: 9px; }
+  .funded-switch { flex-wrap: wrap; }
+  .theme-toggle { margin-left: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .exposure-strip span,
+  .equity-line { transition: none; }
+}

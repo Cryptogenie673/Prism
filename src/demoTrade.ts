@@ -6,6 +6,9 @@ const MAX_SHARE_TICKS = 1_000 * SHARE_SCALE;
 const CENTS_PER_CREDIT = 100;
 const creditUnit = { label: 'credits', decimals: 2, max: BigInt(Number.MAX_SAFE_INTEGER) };
 export const INITIAL_DEMO_BALANCE = 100_000n;
+// Simulation is a completely separate, clearly labelled sandbox with its own starting balance.
+// It never reads or writes the demo ledger above.
+export const INITIAL_SIM_BALANCE = 10_000n;
 
 export function parseCredits(value: string): bigint {
   return parseAmount(value, creditUnit);

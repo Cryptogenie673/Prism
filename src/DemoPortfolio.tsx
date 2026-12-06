@@ -6,6 +6,8 @@ import PredictionRiskPanel from './PredictionRiskPanel.tsx';
 import { estimateDemoWinner } from './demoRiskModel.ts';
 import { probabilities } from './lmsr.ts';
 import type { LivePrices } from './priceFeeds.ts';
+import { SettlementDetails } from './SettlementDetails.tsx';
+import { EquityCurve } from './EquityCurve.tsx';
 
 export default function DemoPortfolio({ ledger, now, globalLive, usLive, krakenLive, onMarkets }: {
   ledger: DemoLedger; now: number; onMarkets: () => void;
@@ -55,6 +57,8 @@ export default function DemoPortfolio({ ledger, now, globalLive, usLive, krakenL
       </div>
     </div>
 
+    <EquityCurve ledger={ledger} />
+
     {!entries.length && <div className="empty-state">
       <h3>No positions yet</h3>
       <p>Your purchased predictions will appear here.</p>
@@ -87,8 +91,9 @@ export default function DemoPortfolio({ ledger, now, globalLive, usLive, krakenL
               <span>{result.status === 'Refunded' ? 'Refund credited' : 'Payout credited'}</span>
               <strong>{formatCredits(result.payout)} credits</strong>
             </div>
-            <div className="summary-row"><span>Net P&amp;L</span><strong>{formatCredits(result.net)} credits</strong></div>
+            <div className="summary-row"><span>Net P&amp;L</span><strong className={result.net! > 0n ? 'pnl-up' : result.net! < 0n ? 'pnl-down' : ''}>{formatCredits(result.net)} credits</strong></div>
           </>}
+          <SettlementDetails market={market} position={position} />
       </article>;
     })}
   </section>;

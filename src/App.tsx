@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { probabilities, weightedValue } from './lmsr';
 import { formatCredits, parseCredits, quoteDemoBudget } from './demoTrade';
 import { countdown, isTradable, marketFor, timeframeIds, TIMEFRAMES, venueRuleLabels, type Timeframe } from './demoMarkets';
@@ -17,6 +17,11 @@ const colors = ASSETS.map(asset => ASSET_DETAILS[asset].color);
 const names = ASSETS.map(asset => ASSET_DETAILS[asset].name);
 
 const priceLabel = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
+const FIRST_VISIT_KEY = 'fuzzy-first-visit-dismissed';
+
+function firstVisit() {
+  try { return localStorage.getItem(FIRST_VISIT_KEY) !== '1'; } catch { return true; }
+}
 
 function App({ onPractice, pauseFeeds }: { onPractice: () => void; pauseFeeds: boolean }) {
   const [timeframe, setTimeframe] = useState<Timeframe>('5m');
@@ -26,6 +31,9 @@ function App({ onPractice, pauseFeeds }: { onPractice: () => void; pauseFeeds: b
   const [page, setPage] = useState<'markets' | 'portfolio' | 'analysis'>('markets');
   const [tradeError, setTradeError] = useState('');
   const [placing, setPlacing] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [firstVisitOpen, setFirstVisitOpen] = useState(firstVisit);
   const inFlight = useRef(false);
 
   const { ledger, now, storageError, feedErrors, live, lastLive, liveUnavailable, globalLive, usLive, krakenLive, buy } =
@@ -87,8 +95,18 @@ function App({ onPractice, pauseFeeds }: { onPractice: () => void; pauseFeeds: b
     inFlight.current = true;
     setPlacing(true);
     setTradeError('');
+    setFeedback('');
+    const before = probabilities(q);
     try {
       await buy(market.id, history.length - 1, budget, weights, prediction);
+      const after = trade?.probabilities ?? before;
+      const moved = outcomes.map((asset, index) => ({ asset, delta: after[index] - before[index] }))
+        .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))[0];
+      if (moved && Math.abs(moved.delta) > 0.00005) {
+        setFeedback(`Prediction saved · ${moved.asset} implied odds ${(before[outcomes.indexOf(moved.asset)] * 100).toFixed(1)}% → ${(after[outcomes.indexOf(moved.asset)] * 100).toFixed(1)}%`);
+      } else {
+        setFeedback('Prediction saved · the book barely moved.');
+      }
     } catch (error) {
       setTradeError(error instanceof Error ? error.message : 'The prediction could not be saved.');
     } finally {
@@ -96,6 +114,29 @@ function App({ onPractice, pauseFeeds }: { onPractice: () => void; pauseFeeds: b
       setPlacing(false);
     }
   }
+
+  // Quick keyboard controls: 1-4 toggle outcomes, Enter trades, Escape clears. Inputs are exempt.
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (page !== 'markets' || placing) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      if (event.key >= '1' && event.key <= '4') {
+        const index = Number(event.key) - 1;
+        updateWeight(index, mode === 'standard' ? (weights[index] === 1 ? 0 : 1) : (weights[index] === 1 ? 0 : 1));
+        event.preventDefault();
+      } else if (event.key === 'Escape') {
+        setWeights([0, 0, 0, 0]);
+        setTradeError('');
+        setFeedback('');
+      } else if (event.key === 'Enter' && canTrade) {
+        void executeTrade();
+        event.preventDefault();
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   function chartPoints(index: number) {
     if (history.length === 1) {
@@ -174,6 +215,21 @@ function App({ onPractice, pauseFeeds }: { onPractice: () => void; pauseFeeds: b
                   {new Date(market.endsAt).toISOString().slice(0, 16).replace('T', ' ')} UTC
                 </time>
               </p>
+              {firstVisitOpen && <section className="guided-tour first-visit-tour" aria-label="Guided first prediction">
+                <div className="section-heading">
+                  <h2>New here? Predict in 60 seconds</h2>
+                  <button type="button" onClick={() => {
+                    setFirstVisitOpen(false);
+                    try { localStorage.setItem(FIRST_VISIT_KEY, '1'); } catch { /* storage may be blocked */ }
+                  }}>Dismiss tour</button>
+                </div>
+                <ol>
+                  <li><strong>Choose outcomes.</strong> Standard picks one or more; Custom sets independent weights.</li>
+                  <li><strong>Read the payout matrix.</strong> Green is profit, red is loss, for each possible winner.</li>
+                  <li><strong>No prices right now?</strong> The separate Simulation mode always settles so you can try the full flow.</li>
+                </ol>
+                <button type="button" className="tour-start" onClick={onPractice}>Start guided practice</button>
+              </section>}
               {openingIssue && <div className="feed-recovery">
                 <p>Trading will open after all four opening prices are verified. Retrying automatically.</p>
                 <button type="button" onClick={onPractice}>Try simulated practice</button>
@@ -347,6 +403,13 @@ function App({ onPractice, pauseFeeds }: { onPractice: () => void; pauseFeeds: b
                     : 'Customize your payout for each outcome.'}
                 </p>
 
+                <div className="exposure-strip" aria-label="Exposure by outcome">
+                  {outcomes.map((outcome, i) => weights[i] > 0
+                    ? <span key={outcome} title={`${outcome} ${Math.round(weights[i] * 100)}%`}
+                        style={{ flexGrow: weights[i], background: colors[i] }}>{outcome}</span>
+                    : null)}
+                </div>
+
                 {outcomes.map((outcome, i) => (
                   <div
                     className={`selection-row ${weights[i] > 0 ? 'selected-row' : ''}`}
@@ -434,6 +497,10 @@ function App({ onPractice, pauseFeeds }: { onPractice: () => void; pauseFeeds: b
                   />
                 </div>
 
+                <div className="amount-quick">
+                  {[['10', '10'], ['25', '25'], ['50', '50'], ['100', '100']].map(([label, value]) =>
+                    <button key={value} type="button" disabled={placing} onClick={() => setAmount(value)}>{label}</button>)}
+                </div>
                 {amountError && <p role="alert">{amountError}</p>}
                 {trade && (
                   <div className="payout-preview">
@@ -453,13 +520,19 @@ function App({ onPractice, pauseFeeds }: { onPractice: () => void; pauseFeeds: b
                 )}
                 {insufficient && <p role="alert">Insufficient demo credits for this quote.</p>}
                 {tradeError && <p role="alert">{tradeError}</p>}
+                {feedback && <p className="trade-feedback" role="status">{feedback}</p>}
                 <button className="primary-button" disabled={!canTrade} onClick={() => void executeTrade()}>
                   {placing ? 'Saving prediction…' : 'Buy prediction'}
                 </button>
 
                 <small className="demo-label">
-                  Virtual credits only
+                  Virtual credits only · keys 1–4 select outcomes, Enter trades, Esc clears
                 </small>
+                <details className="how-it-works" open={helpOpen} onToggle={event => setHelpOpen(event.currentTarget.open)}>
+                  <summary>How fuzzy predictions work</summary>
+                  <p>Each outcome has its own LMSR book. A standard pick pays the full share payout if that outcome wins. In Custom, a 60% weight pays 60% of the full payout if that asset wins — weights are independent, so you can back several outcomes.</p>
+                  <p>Trades move the implied odds. Settlement uses the exchange and observation rule locked when the market opened. Ties or missing evidence refund your charge. Full stakes are virtual credits.</p>
+                </details>
 
               </aside>
 

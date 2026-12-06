@@ -16,6 +16,7 @@ import '@solana/wallet-adapter-react-ui/styles.css';
 import './index.css';
 import ModeApp from './ModeApp.tsx';
 import './funded/funded.css';
+import './ux.css';
 
 // Devnet only. Set VITE_DEVNET_RPC to a dedicated free-tier endpoint
 // (e.g. Helius/QuickNode) so demo traffic does not rely on the rate-limited
