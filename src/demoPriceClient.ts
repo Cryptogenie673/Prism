@@ -1,5 +1,5 @@
 import { ASSETS, type Asset } from "./assets.ts";
-import { atBoundary, type BoundaryPrices, type SettlementVenue } from "./demoMarkets.ts";
+import { atBoundary, venueRules, type BoundaryPrices, type SettlementVenue } from "./demoMarkets.ts";
 import { fetchBoundaryPrices, fetchLivePrices, livePricesFresh, type LivePrices } from "./priceFeeds.ts";
 
 class AdapterUnavailable extends Error {}
@@ -72,9 +72,9 @@ export async function fetchDemoLive(signal: AbortSignal, venue?: SettlementVenue
   const query = new URLSearchParams(venue ? { venue } : {});
   return viaAdapter(`/api/demo-current-prices?${query}`, signal, payload => {
     const snapshot = payload as LivePrices | null;
+    const requested = venue ?? "Binance spot";
     const consistent = snapshot?.source === "CoinGecko" ? snapshot.quote === "USD"
-      : snapshot?.source && snapshot.quote === "USDT" &&
-        `${snapshot.source} spot` === (venue ?? "Binance spot");
+      : snapshot?.source && snapshot.quote === venueRules[requested].quote && `${snapshot.source} spot` === requested;
     if (!consistent || !snapshot?.observedAt || !snapshot.prices || !livePricesFresh(snapshot, Date.now())
       || !ASSETS.every(asset => Number.isFinite(snapshot.prices[asset]) && snapshot.prices[asset] > 0)) {
       throw new Error("The current price snapshot is invalid or stale.");

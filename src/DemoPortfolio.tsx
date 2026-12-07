@@ -7,9 +7,9 @@ import { estimateDemoWinner } from './demoRiskModel.ts';
 import { probabilities } from './lmsr.ts';
 import type { LivePrices } from './priceFeeds.ts';
 
-export default function DemoPortfolio({ ledger, now, globalLive, usLive, onMarkets }: {
+export default function DemoPortfolio({ ledger, now, globalLive, usLive, krakenLive, onMarkets }: {
   ledger: DemoLedger; now: number; onMarkets: () => void;
-  globalLive: LivePrices | null; usLive: LivePrices | null;
+  globalLive: LivePrices | null; usLive: LivePrices | null; krakenLive: LivePrices | null;
 }) {
   const entries = useMemo(() => ledger.positions.map(position => {
     const market = ledger.markets[position.marketId];
@@ -19,14 +19,16 @@ export default function DemoPortfolio({ ledger, now, globalLive, usLive, onMarke
     const byMarket = new Map<string, { marketOdds: number[]; modelOdds: number[] | null }>();
     for (const { market, result } of entries) {
       if (result.payout !== null || byMarket.has(market.id)) continue;
-      const live = market.open?.venue === 'Binance.US spot' ? usLive : globalLive;
+      const live = market.open && {
+        'Binance spot': globalLive, 'Binance.US spot': usLive, 'Kraken spot': krakenLive,
+      }[market.open.venue];
       byMarket.set(market.id, {
         marketOdds: probabilities(market.q),
         modelOdds: estimateDemoWinner(market.open, market.endsAt, live),
       });
     }
     return byMarket;
-  }, [entries, globalLive, usLive]);
+  }, [entries, globalLive, usLive, krakenLive]);
   let realizedGains = 0n;
   let realizedLosses = 0n;
   let wins = 0;

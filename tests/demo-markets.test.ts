@@ -6,7 +6,7 @@ import {
   placeDemoTrade, positionResult, SETTLEMENT_GRACE_MS, TIMEFRAMES, timeframeIds, type BoundaryPrices,
 } from '../src/demoMarkets.ts';
 import { ASSETS, type Asset } from '../src/assets.ts';
-import { fetchBoundaryPrices, livePricesFresh, type LivePrices } from '../src/priceFeeds.ts';
+import { fetchBoundaryPrices, fetchLivePrices, livePricesFresh, type LivePrices } from '../src/priceFeeds.ts';
 import { demoTradeRisk, estimateDemoWinner } from '../src/demoRiskModel.ts';
 import { demoPayout, quoteDemoBudget } from '../src/demoTrade.ts';
 
@@ -216,6 +216,73 @@ test('a market never settles with a different exchange, quote, or observation me
   const voided = applyMarketEvidence(ledger, window.id, null, wrongClose, window.endsAt + SETTLEMENT_GRACE_MS);
   assert.equal(voided.markets[window.id].resolution?.kind, 'void');
   assert.equal(voided.balance, 100_000n);
+});
+
+test('Kraken is a last opening fallback and only exact completed USD candles can settle its market', async ({ mock }) => {
+  let mode: 'normal' | 'empty' | 'provisional' = 'normal';
+  const requests: string[] = [];
+  mock.method(globalThis, 'fetch', async (input: string) => {
+    const url = new URL(input);
+    requests.push(url.hostname);
+    if (url.hostname !== 'api.kraken.com') return new Response('', { status: 451 });
+    assert.equal(url.pathname, '/0/public/OHLC');
+    assert.equal(url.searchParams.get('interval'), '5');
+    const pair = url.searchParams.get('pair')!;
+    const close = Number(url.searchParams.get('since')) + 600;
+    const start = close - 300;
+    const active = [close, '999', '999', '999', '999', '999', '2', 1];
+    const traded = [start, '100', '103', '99', close * 1000 === window.endsAt && pair === 'SOLUSD' ? '102' : '100',
+      '100', '1', mode === 'empty' && pair === 'BNBUSD' ? 0 : 1];
+    const candles = mode === 'provisional' && pair === 'BNBUSD' ? [traded] : [traded, active];
+    return Response.json({ error: [], result: { [pair === 'XBTUSD' ? 'XXBTZUSD' : pair]: candles, last: close } });
+  });
+
+  const first = await fetchBoundaryPrices(window.startsAt);
+  assert.deepEqual([...new Set(requests)], ['data-api.binance.vision', 'api.binance.com', 'api.binance.us', 'api.kraken.com']);
+  assert.equal(first.venue, 'Kraken spot');
+  assert.equal(first.quote, 'USD');
+  assert.equal(first.method, 'previous-five-minute-close');
+  assert.equal(first.observedAt?.BNB, window.startsAt - 1);
+  assert.equal(first.prices.BNB, 10_000_000_000n);
+  let ledger = applyMarketEvidence(ensureMarkets(emptyDemoLedger(), now), window.id, first, null, now);
+  ledger = placeDemoTrade(ledger, window.id, 0, 1_000n, [1, 0, 0, 0], 'SOL', now);
+  assert.equal(applyMarketEvidence(ledger, window.id, null, closing, window.endsAt), ledger);
+  for (const bad of ['empty', 'provisional'] as const) {
+    mode = bad;
+    requests.length = 0;
+    await assert.rejects(fetchBoundaryPrices(window.endsAt, undefined, first.venue), /No committed traded candle/);
+    assert.deepEqual([...new Set(requests)], ['api.kraken.com']);
+  }
+  mode = 'normal';
+  const end = await fetchBoundaryPrices(window.endsAt, undefined, first.venue);
+  const wrongTimestamp = { ...end, observedAt: { ...end.observedAt!, SOL: window.endsAt - 60_001 } };
+  assert.equal(applyMarketEvidence(ledger, window.id, null, wrongTimestamp, window.endsAt), ledger);
+  const result = applyMarketEvidence(ledger, window.id, null, end, window.endsAt);
+  assert.equal(result.markets[window.id].resolution?.kind, 'winner');
+  assert.equal(positionResult(result.positions[0], result.markets[window.id]).status, 'Won');
+});
+
+test('Kraken current prices require a complete fresh snapshot and fall back to indicative USD only', async ({ mock }) => {
+  let stale = false;
+  const timestamp = Date.now();
+  mock.method(globalThis, 'fetch', async (input: string) => {
+    const url = new URL(input);
+    if (url.hostname === 'api.coingecko.com') {
+      return Response.json(Object.fromEntries(['solana', 'bitcoin', 'ethereum', 'binancecoin'].map(id =>
+        [id, { usd: 200, last_updated_at: Math.floor(timestamp / 1000) }])));
+    }
+    assert.equal(url.pathname, '/0/public/Trades');
+    const pair = url.searchParams.get('pair')!;
+    return Response.json({ error: [], result: { [pair]: [['100', '1', (timestamp - (stale && pair === 'BNBUSD' ? 61_000 : 0)) / 1000]], last: '1' } });
+  });
+  const fresh = await fetchLivePrices(ASSETS, undefined, 'Kraken spot');
+  assert.equal(fresh.source, 'Kraken');
+  assert.equal(fresh.prices.SOL, 100);
+  assert.equal(fresh.quote, 'USD');
+  stale = true;
+  const fallback = await fetchLivePrices(ASSETS, undefined, 'Kraken spot');
+  assert.equal(fallback.source, 'CoinGecko');
+  assert.ok(Object.values(fallback.prices).every(price => price === 200));
 });
 
 test('rate limiting honors Retry-After and suppresses further calls to the host', async ({ mock }) => {
