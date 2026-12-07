@@ -41,6 +41,7 @@ The baseline npm audit reported 12 moderate package entries from three stream-js
 
 - curve25519-dalek 4.1.3 has an affected nightly AVX-512 arithmetic backend. The release workflow uses stable host Rust and the crate is absent from the SBF build graph. A general fix needs a Solana-compatible upgrade to 5.1.0 or later. Recheck the graph and toolchain after updates. [RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620)
 - bincode 1.3.3 is unmaintained, with no fixed release. Replacing it requires an upstream compatibility and serialization review. [RUSTSEC-2025-0141](https://rustsec.org/advisories/RUSTSEC-2025-0141)
+- borsh 0.10.4 (Trivy GHSA-fjx5-qpf4-xjf2, medium) is a transitive pin from `anchor-lang =0.32.1` and `solana-pubkey 2.4.0`. **Accepted, not upgraded.** The advisory's affected range is `<= 0.10.3` and the fix lands in the incompatible `1.0.0-alpha.1` line; the program defines no `BorshDeserialize` types and never deserializes zero-sized types, so there is no attacker-reachable ZST path. A forced major bump would break Anchor 0.32.1's pinned account deserialization and change the compiled program binary hash, invalidating the pinned `VITE_FUNDED_DEVNET_PROGRAM_SHA256` and requiring a Devnet program redeploy, which needs owner approval. Recheck when Anchor publishes a borsh-1.x-compatible release and redeploy with owner approval. [GHSA-fjx5-qpf4-xjf2](https://github.com/advisories/GHSA-fjx5-qpf4-xjf2)
 
 ## Verification
 

@@ -162,6 +162,20 @@ test('wallet adapter and funded client share one devnet RPC setting', () => {
   assert.equal(config.network, 'devnet');
 });
 
+test('wallet RPC refuses plaintext, credentialed or fragmented endpoints and falls back to devnet', () => {
+  // The wallet adapter gets the same transport rules as the funded client: https, a host,
+  // no embedded credentials and no fragment. API keys in path/query are still allowed.
+  const fallback = clusterApiUrl('devnet');
+  for (const rpc of ['http://devnet.rpc.example.com', 'https://user:pass@rpc.example.com',
+    'https://rpc.example.com/#frag', 'not a url', '']) {
+    assert.equal(devnetRpc({ VITE_DEVNET_RPC: rpc }), fallback, rpc);
+  }
+  assert.equal(devnetRpc({ VITE_DEVNET_RPC: 'https://devnet.rpc.example.com/?api-key=secret' }),
+    'https://devnet.rpc.example.com/?api-key=secret');
+  // A rejected wallet endpoint also cannot produce a funded config from this env alone.
+  assert.equal(devnetFundedConfig({ VITE_DEVNET_RPC: 'http://devnet.rpc.example.com' }), null);
+});
+
 test('devnet funded mode is opt-in and must be pinned to devnet, https, a program hash and an upgrade authority', () => {
   const devnetGenesis = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1abcdefghijk';
   const authority = 'Abcdefghijkmnopqrstuvwxyz123456789';
