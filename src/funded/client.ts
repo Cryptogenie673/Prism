@@ -163,6 +163,10 @@ export class FundedClient {
     };
   }
   rent(space: number) { return this.connection.getMinimumBalanceForRentExemption(space).then(BigInt); }
+  async market(address: PublicKey): Promise<Market | null> {
+    const account = await this.connection.getAccountInfo(address);
+    return account ? decodeMarket(address, account) : null;
+  }
   async excess(market: Market) {
     const [account, rent] = await Promise.all([this.connection.getAccountInfo(vaultAddress(market.address)), this.rent(vaultSpace)]);
     if (!account || !account.owner.equals(program) || account.data.length !== vaultSpace ||
@@ -189,13 +193,16 @@ export class FundedClient {
     return { quote: result.quote, selection: { weights, quantity: result.quantity } };
   }
 
-  private async quote(market: Market, trader: PublicKey, selection: Selection, blockhash: string): Promise<BuyQuote> {
+  async quote(market: Pick<Market, 'address'>, trader: PublicKey, selection: Selection, blockhash: string): Promise<BuyQuote> {
     const ix = instruction('quote_funded_buy', { market: market.address }, { selection });
     const transaction = new Transaction({ feePayer: trader, recentBlockhash: blockhash }).add(ix);
     const result = await this.connection.simulateTransaction(new VersionedTransaction(transaction.compileMessage()), {
       sigVerify: false, replaceRecentBlockhash: true, commitment: confirmed
     });
-    if (result.value.err) throw new Error(transactionError({ logs: result.value.logs }));
+    if (result.value.err) {
+      if (result.value.logs?.length) throw new Error(transactionError({ logs: result.value.logs }));
+      throw new Error('The RPC returned a failed quote simulation. Check the market and trader, then request a new quote.');
+    }
     const resultData = result.value.returnData;
     if (resultData?.programId !== program.toBase58() || resultData.data[1] !== 'base64') throw new Error('The program did not return a compatible quote.');
     const { cost_lamports, sequence, expires_at_slot } = decodeQuote<{

@@ -1,7 +1,8 @@
 import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { probabilities, weightedValue } from './lmsr';
 import { formatCredits, parseCredits, quoteDemoBudget } from './demoTrade';
-import { countdown, isTradable, marketFor, timeframeIds, TIMEFRAMES, type Timeframe } from './demoMarkets';
+import { countdown, isTradable, marketFor, timeframeIds, TIMEFRAMES, venueRuleLabels, type Timeframe } from './demoMarkets';
+import { PriceFeedStatus } from './PriceFeedStatus.tsx';
 import { useDemoMarkets } from './useDemoMarkets';
 import DemoPortfolio from './DemoPortfolio';
 import PredictionRiskPanel from './PredictionRiskPanel.tsx';
@@ -17,7 +18,7 @@ const names = ASSETS.map(asset => ASSET_DETAILS[asset].name);
 
 const priceLabel = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
 
-function App() {
+function App({ onPractice, pauseFeeds }: { onPractice: () => void; pauseFeeds: boolean }) {
   const [timeframe, setTimeframe] = useState<Timeframe>('5m');
   const [weights, setWeights] = useState([0, 0, 0, 0]);
   const [mode, setMode] = useState<'standard' | 'custom'>('standard');
@@ -27,7 +28,8 @@ function App() {
   const [placing, setPlacing] = useState(false);
   const inFlight = useRef(false);
 
-  const { ledger, now, storageError, feedErrors, live, liveUnavailable, globalLive, usLive, buy } = useDemoMarkets(page, timeframe);
+  const { ledger, now, storageError, feedErrors, live, lastLive, liveUnavailable, globalLive, usLive, krakenLive, buy } =
+    useDemoMarkets(page, timeframe, !pauseFeeds);
   const next = marketFor(timeframe, now);
   const market = ledger?.markets[next.id] ?? next;
   const { q, history } = market;
@@ -172,10 +174,11 @@ function App() {
                   {new Date(market.endsAt).toISOString().slice(0, 16).replace('T', ' ')} UTC
                 </time>
               </p>
-              {openingIssue && <details>
-                <summary>Why is trading paused?</summary>
-                <p>Waiting for a complete, timestamped opening snapshot. Retrying automatically. {openingIssue}</p>
-              </details>}
+              {openingIssue && <div className="feed-recovery">
+                <p>Trading will open after all four opening prices are verified. Retrying automatically.</p>
+                <button type="button" onClick={onPractice}>Try simulated practice</button>
+                <details><summary>Why is trading paused?</summary><p>{openingIssue}</p></details>
+              </div>}
               {storageError && <p role="alert">{storageError}</p>}
             </div>
 
@@ -243,8 +246,7 @@ function App() {
 
                 <section className="outcomes-card">
                   <h3>Cryptocurrency performance</h3>
-                  <p className="muted-note">{live ? `Live · ${live.source} · ${live.quote}`
-                    : liveUnavailable ? 'Live prices unavailable' : 'Loading live prices…'}</p>
+                  <PriceFeedStatus live={live} lastLive={lastLive} unavailable={liveUnavailable} />
                   <table className="market-price-table">
                     <thead><tr><th>Asset</th><th>Open{market.open ? ` (${market.open.quote})` : ''}</th><th>Current{live ? ` (${live.quote})` : ''}</th><th>Return</th></tr></thead>
                     <tbody>{ASSETS.map(asset => {
@@ -265,9 +267,7 @@ function App() {
                       </tr>;
                     })}</tbody>
                   </table>
-                  <p className="muted-note">{market.open ? `Settlement: ${market.open.venue} · ${market.open.quote}. ${market.open.venue === 'Binance.US spot'
-                    ? 'Last traded minute close within three minutes of each UTC boundary.'
-                    : 'Previous minute close at each UTC boundary.'}`
+                  <p className="muted-note">{market.open ? `Settlement: ${market.open.venue} · ${market.open.quote}. ${venueRuleLabels[market.open.venue]}`
                     : 'Settlement locks the exchange and observation rule when the market opens.'}</p>
                   {market.open && live && !comparable && <p className="muted-note">
                     Return is unavailable while live prices come from a different source or quote currency.
@@ -468,13 +468,13 @@ function App() {
         )}
 
         {page === 'portfolio' && (ledger
-          ? <DemoPortfolio ledger={ledger} now={now} globalLive={globalLive} usLive={usLive}
+          ? <DemoPortfolio ledger={ledger} now={now} globalLive={globalLive} usLive={usLive} krakenLive={krakenLive}
               onMarkets={() => setPage('markets')} />
           : <p role="status">{storageError || 'Loading your portfolio…'}</p>)}
 
         {page === 'analysis' && (
           <Suspense fallback={<p role="status">Loading Analysis…</p>}>
-            <Analysis q={q} market={market} now={now} />
+            <Analysis q={q} market={market} now={now} enabled={!pauseFeeds} />
           </Suspense>
         )}
 
