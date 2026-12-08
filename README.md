@@ -88,7 +88,7 @@ Everything below is the build, deploy, verification and trust-model detail. If y
 
 - Network: **Devnet only.** Frontend defaults to `clusterApiUrl('devnet')`; set `VITE_DEVNET_RPC` to a dedicated free-tier RPC so demo traffic does not depend on the rate-limited public endpoint.
 - Program ID (IDL address): `8Umy3kuE2HZsA699gLbfTZzowb3D9Z6u7Rk8Xrd3T5Jc` (upgradeable, owned by BPFLoaderUpgradeable).
-- Upgrade authority: `Cth38YNaxab4e1ozgqch8yPvjTssFVD6YhfLMrB93ddV`.
+- Upgrade authority: `DnqKbnXnXMvq1X6m2thTGXSbMp59cJvyUsaahnGB9XVw`.
 
 Build and deploy (Devnet only):
 
