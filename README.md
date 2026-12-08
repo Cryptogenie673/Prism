@@ -1,8 +1,8 @@
 # Prism
 
-**Prism lets you trade which crypto will move the most — not just whether it goes up.**
+**Prism lets you trade which crypto will perform best — not just whether it goes up.**
 
-A four-outcome (SOL, ETH, BNB, BTC) confidence-weighted LMSR prediction market on **Solana Devnet (test money only)**. The winner is the asset with the largest percentage change.
+A four-outcome (SOL, ETH, BNB, BTC) confidence-weighted LMSR prediction market prototype with a browser-based demo and a separately tested Solana Devnet program. The winner is the asset with the highest signed percentage return.
 
 ---
 
@@ -18,7 +18,7 @@ There's no clean way to say that today. So people either don't trade it, or they
 
 A market with **four coins** — **SOL, ETH, BNB, BTC** — and a **time window**: 5 minutes, 15 minutes, 1 hour, or 24 hours.
 
-When the clock runs out, **whichever coin moved the biggest percentage wins.**
+When the clock runs out, **whichever coin has the highest signed percentage return wins.**
 
 Here's the twist: **you don't have to pick just one.** You give each coin a confidence weight, from 0% to 100%.
 
@@ -46,7 +46,7 @@ Then open <http://127.0.0.1:5173> in Demo mode. See [Run the integrated demo loc
 
 ## Why it's different
 
-- **The price moves as people trade** — so you can see what the crowd believes, live, instead of guessing.
+- **The price moves as demo trades occur** — each browser has its own simulated liquidity, not a shared crowd market.
 - **Fair value sits right in the ticket.** A beginner can see whether they're overpaying without doing a single calculation.
 - **Every outcome is priced at once.** One trade expresses a whole thesis, not one narrow bet.
 
@@ -64,7 +64,7 @@ The honest hard part: every new coin needs a price feed we can trust at both end
 
 ## Where we are, plainly
 
-Running on **Solana devnet** with **virtual credits**. The on-chain program handles real SOL in local testing. **No mainnet funds, ever, without approval.**
+The hosted submission is a **virtual-credit demo**, with Funded Mode disabled. A separate Solana Devnet program has been tested using test SOL. See [Devnet evidence](docs/DEVNET_PREFLIGHT_STATUS.md). No mainnet funds are involved.
 
 We think you can judge a team by how clearly it states its limits. That's ours.
 
@@ -72,7 +72,7 @@ We think you can judge a team by how clearly it states its limits. That's ours.
 
 > Every exchange asks one question: up or down? Prism asks a better one: **which coin wins, and how sure are you?**
 >
-> Pick four coins, pick a timeframe, weight your confidence. The winner is whoever moved the most. Demo credits, no wallet, four clicks to your first trade.
+> Pick four coins, pick a timeframe, weight your confidence. The winner is whoever has the highest signed return. Demo credits, no wallet, four clicks to your first trade.
 >
 > Four coins today. All of crypto and Solana meme coins tomorrow — any pair, head to head.
 
@@ -87,18 +87,8 @@ Everything below is the build, deploy, verification and trust-model detail. If y
 ### Deployment and chain identity
 
 - Network: **Devnet only.** Frontend defaults to `clusterApiUrl('devnet')`; set `VITE_DEVNET_RPC` to a dedicated free-tier RPC so demo traffic does not depend on the rate-limited public endpoint.
-- Program ID (IDL address): `8Umy3kuE2HZsA699gLbfTZzowb3D9Z6u7Rk8Xrd3T5Jc` (upgradeable, owned by BPFLoaderUpgradeable).
-- Upgrade authority: `DnqKbnXnXMvq1X6m2thTGXSbMp59cJvyUsaahnGB9XVw`.
-
-Build and deploy (Devnet only):
-
-```bash
-npm ci
-cargo build-sbf --manifest-path programs/fuzzy-markets/Cargo.toml
-solana program deploy --url https://api.devnet.solana.com \
-  --program-id 8Umy3kuE2HZsA699gLbfTZzowb3D9Z6u7Rk8Xrd3T5Jc \
-  target/deploy/fuzzy_markets.so
-```
+- Verified Devnet smoke-test program: `G4yeEPv2L3M49viDKCGN3UtwG8G7xjGd7aXFc9TvhpmH`.
+- See [Devnet preflight evidence](docs/DEVNET_PREFLIGHT_STATUS.md) for the tested identity and transaction records. Do not redeploy for this submission.
 
 See [docs/DEVNET_RUNBOOK.md](docs/DEVNET_RUNBOOK.md) for the full pre-deploy evidence checklist, authority proof, rollback procedure, and the local-validator rehearsal. Funded mode is enabled only against a pinned local validator via `VITE_FUNDED_LOCAL_RPC` / `VITE_FUNDED_LOCAL_GENESIS` / `VITE_FUNDED_LOCAL_PROGRAM_SHA256`; it is disabled on hosted previews.
 
@@ -205,76 +195,3 @@ The UI verifies the local genesis and immutable genesis-loaded executable before
 
 Run `npm run test:funded-browser` with the SBF file built, Solana CLI 2.3.0 on the path, and Chromium available. Set `FUNDED_CHROMIUM` for a custom executable or install Chromium with `npx playwright-core install chromium`. The test starts its own isolated validator and Vite servers, mints fixture balances locally, and never uses a connected wallet. Set `FUNDED_SCREENSHOT_DIR` to save browser captures.
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
-
-Currently, two official plugins are available:
-
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-### React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-### Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
-```
-
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
-```
