@@ -9,7 +9,7 @@ import {
 } from './client.ts';
 import {
   entitlement, formatSol, marketActions, MAX_TRADING_SLOTS, MAX_U64, minimumSeed, parseSol, parseUnsigned,
-  payout, fundedProbabilities, maxCharge, RESOLUTION_WINDOW, selectionWeights, type LocalConfig
+  payout, fundedProbabilities, fundedTradeCap, RESOLUTION_WINDOW, selectionWeights, type LocalConfig
 } from './model.ts';
 
 type Snapshot = Awaited<ReturnType<FundedClient['snapshot']>>;
@@ -295,7 +295,7 @@ function MarketPanel({ client, market, slot, wallet, balance, run, disabled }: {
   </section>;
 }
 
-interface Preview { quote: BuyQuote; selection: Selection; budget: bigint; fee: bigint; rent: bigint }
+interface Preview { quote: BuyQuote; selection: Selection; budget: bigint; cap: bigint; fee: bigint; rent: bigint }
 type QuoteResult = { request: string; preview: Preview } | { request: string; error: string };
 
 function Purchase({ client, market, slot, wallet, balance, run, disabled }: {
@@ -316,7 +316,7 @@ function Purchase({ client, market, slot, wallet, balance, run, disabled }: {
   // if two people sign at the same moment, each is protected by the maximum charge instead of failing.
   const stale = preview !== null && (preview.quote.sequence !== market.sequence || slot > preview.quote.expires);
   const necessary = preview ? preview.quote.cost + preview.fee + preview.rent : 0n;
-  const worstCase = preview ? maxCharge(preview.quote.cost) + preview.fee + preview.rent : 0n;
+  const worstCase = preview ? preview.cap + preview.fee + preview.rent : 0n;
   const insufficient = preview !== null && (balance === null || balance < worstCase);
   const quoting = Boolean(wallet && amount.trim() && !current);
 
@@ -331,9 +331,10 @@ function Purchase({ client, market, slot, wallet, balance, run, disabled }: {
       const selected = selectionWeights(percentages, market.outcomes.length);
       const { quote, selection } = await client.quoteBudget(market, wallet, selected, budget, signal);
       signal.throwIfAborted();
-      const { ixs, rent } = await client.buy(market, wallet, selection, quote, maxCharge(quote.cost));
-      const { fee } = await client.prepare(wallet, ixs, maxCharge(quote.cost) + rent);
-      if (!signal.aborted) setResult({ request: requestId, preview: { quote, selection, budget, fee, rent } });
+      const cap = fundedTradeCap(quote.cost, budget);
+      const { ixs, rent } = await client.buy(market, wallet, selection, quote, cap);
+      const { fee } = await client.prepare(wallet, ixs, cap + rent);
+      if (!signal.aborted) setResult({ request: requestId, preview: { quote, selection, budget, cap, fee, rent } });
     } catch (problem) {
       if (!signal.aborted) setResult({ request: requestId, error: transactionError(problem) });
     }
@@ -350,7 +351,7 @@ function Purchase({ client, market, slot, wallet, balance, run, disabled }: {
     void run(async signer => {
       const currentSlot = BigInt(await client.connection.getSlot());
       if (currentSlot > preview.quote.expires) throw new Error('Your quote expired. Get a new quote before buying.');
-      const cap = maxCharge(preview.quote.cost);
+      const { cap } = preview;
       const { ixs, rent } = await client.buy(market, signer, preview.selection, preview.quote, cap);
       return client.prepare(signer, ixs, cap + rent);
     });
@@ -382,7 +383,7 @@ function Purchase({ client, market, slot, wallet, balance, run, disabled }: {
       <Field key={name} label={name + ' weight (%)'}><input inputMode="decimal" value={weights[i]} onChange={event =>
         setWeights(current => current.map((value, j) => j === i ? event.target.value : value))} required /></Field>)}</div>}
     <Field label="Spend (SOL)"><input inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} required /></Field>
-    <p>The program buys whole shares. Network fees and account rent are separate from the spending amount.</p>
+    <p>Quotes allow up to 2% price movement within your spend. The program buys whole shares. Rent and network fees are separate.</p>
     <button disabled={disabled || quoting || !amount.trim()}>Refresh on-chain quote</button>
     {quoting && <p role="status">Getting on-chain quote…</p>}
     {error && <p role="alert" className="funded-error">{error}</p>}
@@ -390,21 +391,22 @@ function Purchase({ client, market, slot, wallet, balance, run, disabled }: {
     {preview && odds && !stale && <>
       <dl className="funded-stats">
         <div><dt>Quoted charge</dt><dd>{formatSol(preview.quote.cost)}</dd></div>
-        <div><dt>Most you can be charged (2% price-move allowance)</dt><dd>{formatSol(maxCharge(preview.quote.cost))}</dd></div>
+        <div><dt>Maximum trade charge</dt><dd>{formatSol(preview.cap)}</dd></div>
         <div><dt>Whole shares</dt><dd>{preview.selection.quantity.toString()}</dd></div>
-        {preview.budget > preview.quote.cost && <div><dt>Unspent (share precision or limit)</dt>
+        {preview.budget > preview.quote.cost && <div><dt>Unspent at quoted price</dt>
           <dd>{formatSol(preview.budget - preview.quote.cost)}</dd></div>}
-        <div><dt>Maximum possible trade loss</dt><dd>{formatSol(maximumLoss(preview.quote.cost, payouts))}</dd></div>
+        <div><dt>Maximum possible trade loss</dt><dd>{formatSol(maximumLoss(preview.cap, payouts))}</dd></div>
         <div><dt>Estimated network fee</dt><dd>{formatSol(preview.fee)}</dd></div>
         <div><dt>Position rent</dt><dd>{formatSol(preview.rent)}</dd></div>
         <div><dt>Estimated total wallet debit</dt><dd>{formatSol(necessary)}</dd></div>
+        <div><dt>Maximum estimated wallet debit</dt><dd>{formatSol(worstCase)}</dd></div>
         <div><dt>Quote expires at slot</dt><dd>{preview.quote.expires.toString()}</dd></div>
       </dl>
       <table className="funded-table"><caption>Estimated impact and outcomes if this trade executes</caption>
-        <thead><tr><th>Winner</th><th>Implied odds (before → after)</th><th>Gross payout</th><th>Trade net P&amp;L</th></tr></thead>
+        <thead><tr><th>Winner</th><th>Implied odds (before → after)</th><th>Gross payout</th><th>Trade net P&amp;L at cap</th></tr></thead>
         <tbody>{market.outcomes.map((outcome, i) => <tr key={outcome}><th scope="row">{outcome}</th>
           <td>{(odds.before[i] * 100).toFixed(2)}% → {(odds.after[i] * 100).toFixed(2)}%</td>
-          <td>{formatSol(payouts[i])}</td><td>{formatSol(payouts[i] - preview.quote.cost)}</td></tr>)}</tbody>
+          <td>{formatSol(payouts[i])}</td><td>{formatSol(payouts[i] - preview.cap)}</td></tr>)}</tbody>
       </table>
       {insufficient && <p role="alert" className="funded-error">Insufficient SOL for the maximum charge, fee, and position rent.</p>}
       <button type="button" disabled={disabled || insufficient} onClick={purchase}>{client.config.network === 'devnet' ? 'Buy with test SOL' : 'Buy with local SOL'}</button>

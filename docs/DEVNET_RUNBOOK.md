@@ -54,6 +54,16 @@ No Solana wallet extension was installed and the managed environment excluded wa
 5. Verify resolution is unavailable to the trader and before close to the sponsor. After close, use the sponsor to resolve A with the SHA-256 of a local rehearsal evidence file. Claim as trader and reconcile 0.02 SOL in gross payout for the two A exposures. Verify there is no second claim and any sponsor withdrawal preserves rent and outstanding liabilities.
 6. Create and cancel an empty market as sponsor. For a populated expiry fixture, run `npm run test:funded` and `npm run test:funded-browser`. The browser fixture uses the test adapter. A populated market can be rehearsed manually by leaving it unresolved through close plus 216,000 slots and then cancelling from the trader account. Check its refund matches recorded trade charges and excludes fees and rent. Stop and restart the same validator ledger to check RPC failure and recovery. Verify an unconfigured app still offers the demo and disables funded mode.
 
+## Release candidate smoke test
+
+Run this lifecycle only after the owner explicitly approves Devnet writes. It uses the already deployed program. Use the release binary at the ignored `target/deploy/fuzzy_markets.so` or set `DEVNET_SMOKE_PROGRAM_BINARY` to its path. The script checks the pinned binary hash, Devnet genesis, program ID and upgrade authority before submitting.
+
+Set `DEVNET_SMOKE_RPC_URL` through the secure runtime environment. Keep it out of shell history, commits and logs. Mount the original `fuzzy-devnet-deploy.json`, `smoke-sponsor.json`, `smoke-winner.json`, and `smoke-loser.json` as owner-only files in the ignored `wallets/` directory or set `DEVNET_SMOKE_WALLET_DIR` to a private directory. The deployment wallet must match the pinned authority. On Windows, restrict the directory and file ACLs to the operator.
+
+After approval, the explicit command is `npm run devnet:smoke -- --execute`. It calculates top-ups from existing balances, the four-outcome seed, account rents and the current fee for one signature. It reserves 0.02 SOL for the sponsor and 0.005 SOL for each trader over the required budget. Each trade covers up to 0.1 SOL for ten shares, with the submitted cap bounded by the actual quote plus the standard slippage allowance. The market closes 240 slots after scheduling, within the contract’s supported window. Resolution waits for the recorded close and checks that the only buys were the two planned by the smoke test.
+
+Use the same journal on every restart. By default it is `wallets/devnet-smoke-state.jsonl`. For a read-only wallet mount, set `DEVNET_SMOKE_JOURNAL_PATH` to an ignored, writable, persistent location. Before broadcast, the script flushes the public signature to disk. A resumed run checks existing signatures through the RPC. If a signature is missing, expired without evidence, or failed, the script stops for manual recovery. Keep the journal even if the RPC reports an error. If a crash leaves a `.lock` directory, confirm the old process has exited before removing only the lock directory.
+
 ## Checklist before Devnet deployment
 
 - [ ] Verify Vercel branch tracking, production domain assignment and hooks. Merge Phases 2 through 4 in order and require all checks on the final release commit.

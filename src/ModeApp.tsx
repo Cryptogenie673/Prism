@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from 'react';
 import App from './App.tsx';
+import PracticeMarket from './PracticeMarket.tsx';
 import { localConfig } from './funded/model.ts';
 import { devnetFundedConfig } from './networkConfig.ts';
 
@@ -16,13 +17,20 @@ const config = import.meta.env.VITE_FUNDED_NETWORK === 'devnet'
   );
 
 export default function ModeApp() {
-  const [funded, setFunded] = useState(false);
+  const [mode, setMode] = useState<'demo' | 'funded' | 'practice'>('demo');
+  const [practiceStarted, setPracticeStarted] = useState(false);
+  function showPractice() {
+    setPracticeStarted(true);
+    setMode('practice');
+  }
   return <>
     <nav className="funded-switch" aria-label="Market mode">
-      <button aria-pressed={!funded} onClick={() => setFunded(false)}>Demo mode</button>
-      <button aria-pressed={funded} onClick={() => setFunded(true)}>Funded mode</button>
+      <button aria-pressed={mode === 'demo'} onClick={() => setMode('demo')}>Demo mode</button>
+      <button aria-pressed={mode === 'practice'} onClick={showPractice}>Practice (simulated)</button>
+      <button aria-pressed={mode === 'funded'} onClick={() => setMode('funded')}>Funded mode</button>
     </nav>
-    <div hidden={funded}><App /></div>
-    {funded && <Suspense fallback={<p role="status">Loading funded mode…</p>}><FundedApp config={config} /></Suspense>}
+    <div hidden={mode !== 'demo'}><App onPractice={showPractice} pauseFeeds={mode === 'practice'} /></div>
+    {practiceStarted && <div hidden={mode !== 'practice'}><PracticeMarket /></div>}
+    {mode === 'funded' && <Suspense fallback={<p role="status">Loading funded mode…</p>}><FundedApp config={config} /></Suspense>}
   </>;
 }

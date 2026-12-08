@@ -9,7 +9,9 @@ import { useEffect, useMemo, useState } from "react";
 import { ASSETS, ASSET_DETAILS, type Asset } from "./assets";
 import type { HelperOutput, Market } from "./tradingHelper";
 import { DEFAULT_CORR, DEFAULT_VOL, runHelper } from "./tradingHelper";
-import { fetchLivePrices, type LivePrices } from "./priceFeeds";
+import { livePricesFresh, type LivePrices } from "./priceFeeds";
+import { fetchDemoLive } from "./demoPriceClient.ts";
+import { PriceFeedStatus } from "./PriceFeedStatus.tsx";
 import { runFuzzy } from "./fuzzy";
 import { analysisBasis } from "./analysisContext";
 import type { DemoMarket } from "./demoMarkets";
@@ -35,7 +37,9 @@ function monthEndTs(): number {
   return Math.floor(new Date(now.getFullYear(), now.getMonth() + 1, 1).getTime() / 1000);
 }
 
-export default function Analysis({ q, market, now }: { q: number[]; market?: DemoMarket | null; now?: number }) {
+export default function Analysis({ q, market, now, enabled = true }: {
+  q: number[]; market?: DemoMarket | null; now: number; enabled?: boolean;
+}) {
   // Use the market's own settlement venue so the live prices are comparable with its locked opening snapshot.
   const venue = market?.open?.venue ?? "Binance spot";
   const [feed, setFeed] = useState<{ latest: LivePrices; start: LivePrices } | null>(null);
@@ -51,11 +55,12 @@ export default function Analysis({ q, market, now }: { q: number[]; market?: Dem
   const [sandboxEnd] = useState(monthEndTs);
 
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function load() {
       try {
-        const latest = await fetchLivePrices(ASSETS, controller.signal, venue);
+        const latest = await fetchDemoLive(controller.signal, venue);
         if (controller.signal.aborted) return;
         setFeed(previous => ({
           latest,
@@ -75,9 +80,9 @@ export default function Analysis({ q, market, now }: { q: number[]; market?: Dem
       controller.abort();
       clearTimeout(timer);
     };
-  }, [venue]);
+  }, [enabled, venue]);
 
-  const latest = feedError ? undefined : feed?.latest;
+  const latest = !feedError && feed && livePricesFresh(feed.latest, now) ? feed.latest : null;
   const sandboxStart = latest ? feed?.start.prices : undefined;
   const prices = latest?.prices;
   // A real market is analysed from its locked opening prices and real end time; otherwise a labelled sandbox.
@@ -137,12 +142,10 @@ export default function Analysis({ q, market, now }: { q: number[]; market?: Dem
           Compare LMSR prices with model estimates and explore hypothetical hedges.
           Estimates depend on assumptions about price movements and can differ from actual outcomes.
         </p>
-        <span role="status" className={`market-status feed-badge ${latest ? "feed-live" : ""}`}>
-          {latest ? `Live · ${latest.source} · ${latest.quote}` : feedError ? "Live prices unavailable" : "Loading prices…"}
-        </span>
+        <PriceFeedStatus live={latest} lastLive={feed?.latest} unavailable={Boolean(!latest && (feedError || feed))} />
       </div>
 
-      {feedError && <p className="muted-note">{feedError}</p>}
+      {feedError && <details className="feed-recovery"><summary>Price-feed diagnostics</summary><p>{feedError}</p></details>}
       <p className="muted-note" role="note">{basisResult.ok ? basisResult.basis.label : basisResult.reason}</p>
 
       {/* Live price strip */}
