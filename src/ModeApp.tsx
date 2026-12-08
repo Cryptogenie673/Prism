@@ -8,7 +8,7 @@ import { devnetFundedConfig } from './networkConfig.ts';
 const FundedApp = lazy(() => import('./funded/FundedApp.tsx'));
 // Funded mode is off unless a configuration is pinned. Devnet (test SOL) is opt-in with VITE_FUNDED_NETWORK=devnet;
 // otherwise only the strict local-validator configuration is accepted.
-const config = import.meta.env.VITE_FUNDED_NETWORK === 'devnet'
+const config = !['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) ? null : import.meta.env.VITE_FUNDED_NETWORK === 'devnet'
   ? devnetFundedConfig(import.meta.env)
   : localConfig(
     window.location.hostname,
