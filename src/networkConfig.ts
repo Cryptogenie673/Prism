@@ -7,7 +7,22 @@ export type NetworkEnv = Record<string, string | undefined>;
 // configurable endpoint already used by the demo; funded mode must use the same endpoint so the
 // wallet connection and the funded client cannot silently disagree about which devnet node they use.
 export function devnetRpc(env: NetworkEnv): string {
-  return env.VITE_DEVNET_RPC || clusterApiUrl('devnet');
+  const configured = env.VITE_DEVNET_RPC;
+  if (!configured) return clusterApiUrl('devnet');
+  try {
+    const url = new URL(configured);
+    // Apply the same transport rules as devnetConfig in funded/model.ts so the wallet adapter
+    // cannot be silently pointed at a plaintext, credentialed or fragment-bearing endpoint.
+    // API keys in the path/query are normal for RPC providers, so they stay allowed.
+    // The funded client still owns the devnet identity checks (genesis prefix, program hash,
+    // upgrade authority); this only guards the endpoint that both clients use.
+    if (url.protocol !== 'https:' || !url.hostname || url.username || url.password || url.hash) {
+      return clusterApiUrl('devnet');
+    }
+    return url.href;
+  } catch {
+    return clusterApiUrl('devnet');
+  }
 }
 
 export function devnetFundedConfig(env: NetworkEnv): LocalConfig | null {
