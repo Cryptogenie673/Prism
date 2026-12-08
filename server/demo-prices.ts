@@ -46,8 +46,12 @@ export async function demoPrices(request: Request, mode: 'candles' | 'current'):
   try {
     return json(200, await cached.data);
   } catch (error) {
+    // Never reflect upstream/third-party error text to the browser. Log detail server-side only.
+    console.error("demo-prices: upstream price feed failed", error);
     return json(502, {
-      error: error instanceof Error ? error.message : "The exchange price feed is unavailable.",
+      error: isPriceConnectionFailure(error)
+        ? "The server could not connect to the exchange price feed."
+        : "The exchange price feed is unavailable.",
       browserFallback: isPriceConnectionFailure(error),
     });
   }
