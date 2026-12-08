@@ -1,0 +1,183 @@
+{
+  "deploymentId": "dpl_GrrcPAuy3Qp2WiYEhJkLvZRyFMt2",
+  "reviewedCommit": "039c9a6d88e3f15d786bcfff91f8d408ea84a785",
+  "historical": [
+    {
+      "venue": "Binance spot",
+      "current": {
+        "source": "Binance",
+        "quote": "USDT",
+        "prices": {
+          "SOL": 57.01,
+          "BTC": 43679.97,
+          "ETH": 1342.37,
+          "BNB": 429.14
+        },
+        "observedAt": {
+          "SOL": 1796508966628,
+          "BTC": 1796508966474,
+          "ETH": 1796508964265,
+          "BNB": 1796508966480
+        }
+      },
+      "currentHttp": 200,
+      "observedResponseAt": "Sat, 05 Dec 2026 22:16:06 GMT",
+      "open": {
+        "boundary": 1796508600000,
+        "venue": "Binance spot",
+        "quote": "USDT",
+        "method": "previous-minute-close",
+        "prices": {
+          "SOL": "5727000000",
+          "BTC": "4374201000000",
+          "ETH": "134333000000",
+          "BNB": "42948000000"
+        },
+        "observedAt": {
+          "SOL": 1796508599999,
+          "BTC": 1796508599999,
+          "ETH": 1796508599999,
+          "BNB": 1796508599999
+        }
+      },
+      "close": {
+        "boundary": 1796508900000,
+        "venue": "Binance spot",
+        "quote": "USDT",
+        "method": "previous-minute-close",
+        "prices": {
+          "SOL": "5707000000",
+          "BTC": "4371162000000",
+          "ETH": "134331000000",
+          "BNB": "42932000000"
+        },
+        "observedAt": {
+          "SOL": 1796508899999,
+          "BTC": 1796508899999,
+          "ETH": 1796508899999,
+          "BNB": 1796508899999
+        }
+      },
+      "closeHttp": 200
+    },
+    {
+      "venue": "Kraken spot",
+      "current": {
+        "source": "Kraken",
+        "quote": "USD",
+        "prices": {
+          "SOL": 56.94,
+          "BTC": 43630,
+          "ETH": 1340.86,
+          "BNB": 428.85
+        },
+        "observedAt": {
+          "SOL": 1796508954432,
+          "BTC": 1796508957251,
+          "ETH": 1796508959333,
+          "BNB": 1796508928511
+        }
+      },
+      "currentHttp": 200,
+      "observedResponseAt": "Sat, 05 Dec 2026 22:16:00 GMT",
+      "open": {
+        "boundary": 1796508600000,
+        "venue": "Kraken spot",
+        "quote": "USD",
+        "method": "previous-five-minute-close",
+        "prices": {
+          "SOL": "5719000000",
+          "BTC": "4369010000000",
+          "ETH": "134192000000",
+          "BNB": "42905000000"
+        },
+        "observedAt": {
+          "SOL": 1796508599999,
+          "BTC": 1796508599999,
+          "ETH": 1796508599999,
+          "BNB": 1796508599999
+        }
+      },
+      "close": {
+        "boundary": 1796508900000,
+        "venue": "Kraken spot",
+        "quote": "USD",
+        "method": "previous-five-minute-close",
+        "prices": {
+          "SOL": "5699000000",
+          "BTC": "4365000000000",
+          "ETH": "134152000000",
+          "BNB": "42923000000"
+        },
+        "observedAt": {
+          "SOL": 1796508899999,
+          "BTC": 1796508899999,
+          "ETH": 1796508899999,
+          "BNB": 1796508899999
+        }
+      },
+      "closeHttp": 200
+    }
+  ],
+  "liveWindow": {
+    "boughtAt": "2026-12-05T22:19:10.774Z",
+    "weights": {
+      "SOL": 1,
+      "BTC": 0,
+      "ETH": 0.6,
+      "BNB": 0
+    },
+    "spentCredits": "10.00",
+    "payoutCredits": "23.72",
+    "balanceCredits": "1013.72",
+    "winner": "SOL",
+    "closes": [
+      {
+        "venue": "Binance spot",
+        "status": 200,
+        "responseDate": "Sat, 05 Dec 2026 22:20:13 GMT",
+        "body": {
+          "boundary": 1796509200000,
+          "venue": "Binance spot",
+          "quote": "USDT",
+          "method": "previous-minute-close",
+          "prices": {
+            "SOL": "5698000000",
+            "BTC": "4356631000000",
+            "ETH": "133932000000",
+            "BNB": "42822000000"
+          },
+          "observedAt": {
+            "SOL": 1796509199999,
+            "BTC": 1796509199999,
+            "ETH": 1796509199999,
+            "BNB": 1796509199999
+          }
+        }
+      },
+      {
+        "venue": "Kraken spot",
+        "status": 200,
+        "responseDate": "Sat, 05 Dec 2026 22:20:18 GMT",
+        "body": {
+          "boundary": 1796509200000,
+          "venue": "Kraken spot",
+          "quote": "USD",
+          "method": "previous-five-minute-close",
+          "prices": {
+            "SOL": "5693000000",
+            "BTC": "4351690000000",
+            "ETH": "133805000000",
+            "BNB": "42754000000"
+          },
+          "observedAt": {
+            "SOL": 1796509199999,
+            "BTC": 1796509199999,
+            "ETH": 1796509199999,
+            "BNB": 1796509199999
+          }
+        }
+      }
+    ]
+  }
+}
