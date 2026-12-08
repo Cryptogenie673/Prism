@@ -1,4 +1,4 @@
-// Analysis.tsx — the analysis layer for Fuzzy Markets.
+// Analysis.tsx — the analysis layer for Prism.
 // Combines the collaborator's live LMSR market state (q, b) with the
 // read-only trading helper math (fair odds, hedging, Monte Carlo) and
 // free no-key live prices from Binance / CoinGecko.
@@ -173,10 +173,10 @@ export default function Analysis({ q, market, now, enabled = true }: {
       </div>
 
       <div className="analysis-grid">
-        {/* Fuzzy basket */}
+        {/* Prism basket */}
         <div className="analysis-card">
           <div className="section-heading">
-            <h3>Fuzzy basket · fair value</h3>
+            <h3>Prism basket · fair value</h3>
             <small>Your weights vs. the LMSR crowd</small>
           </div>
 

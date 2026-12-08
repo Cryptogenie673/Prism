@@ -84,7 +84,7 @@ export default function PracticeMarket() {
     <div className="dashboard practice-page">
       <div className="market-header practice-heading">
         <span className="market-status simulation-badge">Simulation · separate balance</span>
-        <h1>Try a fuzzy prediction</h1>
+        <h1>Try a Prism prediction</h1>
         <p>Use simulation credits to back more than one outcome. Your weights set how much you receive if each asset wins.</p>
         <p className="practice-disclosure">Prices and returns are simulated. This sandbox has its own persistent balance and Portfolio; it never touches your demo credits or wallet.</p>
       </div>

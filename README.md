@@ -1,4 +1,4 @@
-# Fuzzy Markets
+# Prism
 
 A four-outcome (SOL, ETH, BNB, BTC) confidence-weighted LMSR prediction market on **Solana Devnet (test money only)**. The winner is the asset with the largest percentage change. The Trading Helper shows fair value and risk inline in the trade ticket and on each Portfolio position; the standalone Analysis tab is retained for now. **Never deploy to mainnet or testnet.**
 
@@ -24,7 +24,7 @@ See [docs/DEVNET_RUNBOOK.md](docs/DEVNET_RUNBOOK.md) for the full pre-deploy evi
 
 Demo trades use virtual credits stored in the browser. Where live on-chain markets are used, **resolution is trusted and server-side from a single price venue** (Binance spot, CoinGecko as indicative fallback); there is no decentralized oracle. The sponsor is a trusted outcome reporter. Trading Helper hedges and fair-value figures are **advisory estimates**, not guarantees. On-chain deployment requires owner approval; no mainnet funds are involved.
 
-## Fuzzy Markets development checks
+## Prism development checks
 
 Use Node.js 24 for the frontend and its TypeScript tests.
 

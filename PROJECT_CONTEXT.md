@@ -1,6 +1,6 @@
-# Fuzzy Markets
+# Prism
 
-Fuzzy Markets is a Solana hackathon prototype for multi-outcome predictions with independent weights of 0–100% per outcome. For example, a position can have 100% SOL and 60% ETH exposure. If ETH wins, that position earns 60% of the full payout per share times the quantity. The React demo uses virtual credits and local positions.
+Prism is a Solana hackathon prototype for multi-outcome predictions with independent weights of 0–100% per outcome. For example, a position can have 100% SOL and 60% ETH exposure. If ETH wins, that position earns 60% of the full payout per share times the quantity. The React demo uses virtual credits and local positions.
 
 ## Program and account compatibility
 

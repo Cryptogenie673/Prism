@@ -361,7 +361,7 @@ test('mobile demo carries the traded book into Analysis with a complete fallback
   } finally { await page.close(); }
 });
 
-test('offline practice settles a fuzzy prediction without touching the demo ledger or wallet', async () => {
+test('offline practice settles a Prism prediction without touching the demo ledger or wallet', async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -374,7 +374,7 @@ test('offline practice settles a fuzzy prediction without touching the demo ledg
     await page.getByText('Live prices unavailable', { exact: true }).waitFor();
     await screenshot(page, 'desktop-feed-paused.png');
     await page.getByRole('button', { name: 'Try simulated practice' }).click();
-    await page.getByRole('heading', { name: 'Try a fuzzy prediction' }).waitFor();
+    await page.getByRole('heading', { name: 'Try a Prism prediction' }).waitFor();
     await page.getByRole('slider', { name: 'SOL weight' }).fill('15');
     await page.getByLabel('Spend (practice credits)').fill('0.001');
     await page.getByRole('alert').waitFor();

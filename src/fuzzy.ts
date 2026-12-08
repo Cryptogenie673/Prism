@@ -1,4 +1,4 @@
-// fuzzy.ts: logic for Fuzzy Markets (confidence-weighted basket bets on an N-way LMSR market).
+// fuzzy.ts: logic for Prism (confidence-weighted basket bets on an N-way LMSR market).
 // A "60% on ETH" weight means: buy 0.6 × k ETH shares (each pays $1 if ETH wins),
 // where k is chosen so the whole basket costs exactly the user's stake.
 

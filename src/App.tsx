@@ -8,6 +8,7 @@ import DemoPortfolio from './DemoPortfolio';
 import PredictionRiskPanel from './PredictionRiskPanel.tsx';
 import { estimateDemoWinner } from './demoRiskModel.ts';
 import WalletConnect from './WalletConnect';
+import { PrismLogo } from './PrismLogo.tsx';
 import { ASSETS, ASSET_DETAILS } from './assets';
 import './App.css';
 
@@ -158,7 +159,7 @@ function App({ onPractice, pauseFeeds }: { onPractice: () => void; pauseFeeds: b
       <header className="navbar">
 
         <div className="brand">
-          fuzzy<span>.</span>
+          <PrismLogo />
         </div>
 
         <nav className="nav-links">
@@ -548,7 +549,7 @@ function App({ onPractice, pauseFeeds }: { onPractice: () => void; pauseFeeds: b
                   Virtual credits only · keys 1–4 select outcomes, Enter trades, Esc clears
                 </small>
                 <details className="how-it-works" open={helpOpen} onToggle={event => setHelpOpen(event.currentTarget.open)}>
-                  <summary>How fuzzy predictions work</summary>
+                  <summary>How Prism predictions work</summary>
                   <p>Each outcome has its own LMSR book. A standard pick pays the full share payout if that outcome wins. In Custom, a 60% weight pays 60% of the full payout if that asset wins — weights are independent, so you can back several outcomes.</p>
                   <p>Trades move the implied odds. Settlement uses the exchange and observation rule locked when the market opened. Ties or missing evidence refund your charge. Full stakes are virtual credits.</p>
                 </details>
@@ -584,7 +585,7 @@ function App({ onPractice, pauseFeeds }: { onPractice: () => void; pauseFeeds: b
         </section>}
 
         <footer className="footer">
-          Fuzzy Markets · Virtual-credit demo
+          Prism · one market, many angles · Virtual-credit demo
         </footer>
 
       </main>
