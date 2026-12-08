@@ -1,8 +1,90 @@
 # Prism
 
-A four-outcome (SOL, ETH, BNB, BTC) confidence-weighted LMSR prediction market on **Solana Devnet (test money only)**. The winner is the asset with the largest percentage change. The Trading Helper shows fair value and risk inline in the trade ticket and on each Portfolio position; the standalone Analysis tab is retained for now. **Never deploy to mainnet or testnet.**
+**Prism lets you trade which crypto will move the most — not just whether it goes up.**
 
-## Deployment and chain identity
+A four-outcome (SOL, ETH, BNB, BTC) confidence-weighted LMSR prediction market on **Solana Devnet (test money only)**. The winner is the asset with the largest percentage change.
+
+---
+
+## The problem
+
+Every exchange hands you the same two buttons: **buy** or **sell**. One coin, one direction, and hope. If you're wrong, you lose.
+
+But that's not how traders actually think. Real opinions sound like: *"I think SOL outperforms ETH this hour."* *"I'm fairly sure BTC wins, but I want some exposure if ETH runs instead."*
+
+There's no clean way to say that today. So people either don't trade it, or they fake it with a pile of positions and mental math.
+
+## What Prism is
+
+A market with **four coins** — **SOL, ETH, BNB, BTC** — and a **time window**: 5 minutes, 15 minutes, 1 hour, or 24 hours.
+
+When the clock runs out, **whichever coin moved the biggest percentage wins.**
+
+Here's the twist: **you don't have to pick just one.** You give each coin a confidence weight, from 0% to 100%.
+
+> Say **100% SOL** and **60% ETH**. If ETH wins, your ETH side pays 60% of a full payout. If SOL wins, you get the full thing.
+
+You're not guessing a single outcome. You're saying exactly how sure you are about several at once — which is what a real view looks like.
+
+## How to use it — four steps
+
+1. **Open the app.** No wallet, no signup, no real money. You start with demo credits.
+2. **Pick a timeframe**, then tick the coins you like — or set your own confidence weights.
+3. **Type how much you want to spend.** Before you confirm, the ticket shows exactly what you'll be charged, what's left over, and what you win or lose in *every* outcome.
+4. **Watch it settle.** When the window closes, the winner is set from real exchange prices. Your portfolio shows the payout.
+
+That's it. If you can use a shopping cart, you can use Prism.
+
+Run it locally:
+
+```bash
+npm ci
+npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
+Then open <http://127.0.0.1:5173> in Demo mode. See [Run the integrated demo locally](#run-the-integrated-demo-locally) for details.
+
+## Why it's different
+
+- **The price moves as people trade** — so you can see what the crowd believes, live, instead of guessing.
+- **Fair value sits right in the ticket.** A beginner can see whether they're overpaying without doing a single calculation.
+- **Every outcome is priced at once.** One trade expresses a whole thesis, not one narrow bet.
+
+## This is just the beginning
+
+Four coins is where we start. **It is not where we stop.**
+
+The long-term goal is to open up **all of crypto** — every major coin, plus the **Solana meme coins** that move fastest and matter most to this community — so anyone can put **any two coins head to head**:
+
+> SOL vs BONK. WIF vs POPCAT. ETH vs BTC. Whatever thesis you actually have.
+
+More coins means more pairs. More pairs means **real choice**, instead of everyone crowded into the same handful of markets. The engine is already built around multiple weighted outcomes, so a wider coin list is the same design pointed at more assets — not a different product.
+
+The honest hard part: every new coin needs a price feed we can trust at both ends of the window. That's the work ahead, and we'd rather name it than skip it.
+
+## Where we are, plainly
+
+Running on **Solana devnet** with **virtual credits**. The on-chain program handles real SOL in local testing. **No mainnet funds, ever, without approval.**
+
+We think you can judge a team by how clearly it states its limits. That's ours.
+
+## TL;DR (30 seconds)
+
+> Every exchange asks one question: up or down? Prism asks a better one: **which coin wins, and how sure are you?**
+>
+> Pick four coins, pick a timeframe, weight your confidence. The winner is whoever moved the most. Demo credits, no wallet, four clicks to your first trade.
+>
+> Four coins today. All of crypto and Solana meme coins tomorrow — any pair, head to head.
+
+---
+
+## For developers
+
+**Never deploy to mainnet or testnet.**
+
+Everything below is the build, deploy, verification and trust-model detail. If you only read one section, read [Trust model (stated plainly)](#trust-model-stated-plainly).
+
+### Deployment and chain identity
 
 - Network: **Devnet only.** Frontend defaults to `clusterApiUrl('devnet')`; set `VITE_DEVNET_RPC` to a dedicated free-tier RPC so demo traffic does not depend on the rate-limited public endpoint.
 - Program ID (IDL address): `8Umy3kuE2HZsA699gLbfTZzowb3D9Z6u7Rk8Xrd3T5Jc` (upgradeable, owned by BPFLoaderUpgradeable).
@@ -20,11 +102,11 @@ solana program deploy --url https://api.devnet.solana.com \
 
 See [docs/DEVNET_RUNBOOK.md](docs/DEVNET_RUNBOOK.md) for the full pre-deploy evidence checklist, authority proof, rollback procedure, and the local-validator rehearsal. Funded mode is enabled only against a pinned local validator via `VITE_FUNDED_LOCAL_RPC` / `VITE_FUNDED_LOCAL_GENESIS` / `VITE_FUNDED_LOCAL_PROGRAM_SHA256`; it is disabled on hosted previews.
 
-## Trust model (stated plainly)
+### Trust model (stated plainly)
 
 Demo trades use virtual credits stored in the browser. Where live on-chain markets are used, **resolution is trusted and server-side from a single price venue** (Binance spot, CoinGecko as indicative fallback); there is no decentralized oracle. The sponsor is a trusted outcome reporter. Trading Helper hedges and fair-value figures are **advisory estimates**, not guarantees. On-chain deployment requires owner approval; no mainnet funds are involved.
 
-## Prism development checks
+### Prism development checks
 
 Use Node.js 24 for the frontend and its TypeScript tests.
 
@@ -35,7 +117,7 @@ npm run lint
 npm test
 ```
 
-### Run the integrated demo locally
+#### Run the integrated demo locally
 
 Use Node.js 24, then run the following from the repository root.
 
@@ -46,7 +128,7 @@ npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 
 Open http://127.0.0.1:5173 in Demo mode. No wallet is needed to trade credits. Select one or more Standard outcomes, or set Custom confidence weights, then enter a spending amount such as `10`. The ticket shows the actual charge, any unspent budget, and conditional payouts and net results. Demo charges use cents and shares use four decimal places. Winning payouts are rounded down to cents. The optional wallet balance display uses Solana Devnet.
 
-### Timed demo markets
+#### Timed demo markets
 
 Choose **5 minutes**, **15 minutes**, **1 hour**, or **24 hours**. Windows repeat on UTC boundaries. Each window has its own LMSR book. Trade once to see the book change, then switch timeframes to check that the others are independent. Leave the page open across an expiry, or reopen it later, and check Portfolio for the resulting payout, loss, or refund. The public demo settles automatically.
 
@@ -60,7 +142,7 @@ Credits, books, and market history persist in IndexedDB for the same browser pro
 
 A future shared demo would use a small server-side collector to archive each immutable candle set by market ID, a transactional ledger with wallet or session identity, and an idempotent settlement worker that atomically finalizes a market and applies entitlements. Browser clients would read the same book and evidence from the service. This phase adds no backend.
 
-### Diagnose live price connectivity
+#### Diagnose live price connectivity
 
 On Windows with Node.js 24, run `npm.cmd run diagnose:prices` from the checkout. It compares system DNS, A and AAAA queries, ordinary Node fetch, IPv4-first Node, environment-proxy Node, and curl IPv4 and IPv6. It reports proxy setting presence without printing URLs or credentials. If curl uses a proxy, the family flags describe the proxy connection leg. A completed HTTP response, including 403 or 451, distinguishes reachable transport from a DNS, connection, or TLS failure.
 
@@ -68,7 +150,7 @@ Chrome can use Windows or managed proxy/PAC settings, while Node's environment-p
 
 Run `npm.cmd run test:live-prices` on a permitted network. It reports upstream HTTP and CORS diagnostics, fetches current quotes and both boundaries for the latest completed five-minute market, then runs settlement and duplicate-credit checks with the exchange's real candles and a virtual test position. Cloud default Node lookup returned `EAI_AGAIN`, and enabling the configured proxy exposed an HTTP 403 at CONNECT. These are observations from Cloud. The Windows timeout cause and a live Vercel Preview remain verification gates.
 
-### Settlement feed options
+#### Settlement feed options
 
 - **Binance Global and Binance.US** supply the existing exchange-based USDT evidence. Each is its own venue. Availability and adequate traded candles must be verified from local and Vercel egress. [Binance market data](https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md) · [Binance.US API](https://docs.binance.us/)
 - **Pyth Hermes** is the first oracle candidate to validate for a separate USD market version. Its authenticated historical endpoint selects the first update at or after a requested UTC second. Confirm all four feed IDs, archive access, publication delay, and confidence bounds with real data. Store the signed payload and require a matching feed ID, timestamp window, and confidence rule at both ends. The current Solana account value alone cannot recreate an earlier boundary. [Historical Hermes updates](https://docs.pyth.network/api-reference/hermes/price-updates-at-time) · [Solana verification](https://docs.pyth.network/pro/use-prices-on-blockchain/solana)
@@ -94,7 +176,7 @@ anchor idl build --out "$PWD/target/idl/fuzzy_markets.json" -- --locked
 
 These commands produce the SBF program and generated IDL locally under `target/`. Running the two build steps separately preserves the existing Devnet program ID when a local build keypair differs.
 
-## Funded markets
+### Funded markets
 
 The funded instructions accept native SOL in separate program-owned market vaults. The React frontend continues to use virtual credits. The legacy market and position accounts retain their existing layouts and instructions.
 
@@ -109,7 +191,7 @@ After building SBF, run `npm run test:funded` with Solana CLI 2.3.0 on the path.
 
 The sponsor can resolve with a winning outcome and an evidence hash after close and before the deadline. An empty market can be cancelled early by the sponsor. After the deadline, anyone can cancel an unresolved market. Traders can claim the winning payout or reclaim their exact purchase payments on cancellation. The sponsor can withdraw terminal vault surplus only after reserving all outstanding claims and vault rent. See [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) for the lifecycle rules and trust assumptions.
 
-### Local funded frontend
+#### Local funded frontend
 
 Funded mode is disabled in ordinary builds and on hosted previews. For local development, run a loopback validator with the current `target/deploy/fuzzy_markets.so` loaded at genesis using `--bpf-program` and the program ID in `Anchor.toml`. Use fixture SOL only. Configure Vite with:
 
@@ -130,11 +212,11 @@ Currently, two official plugins are available:
 - [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
 - [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
 
-## React Compiler
+### React Compiler
 
 The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
 
-## Expanding the ESLint configuration
+### Expanding the ESLint configuration
 
 If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
 
