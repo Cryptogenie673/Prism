@@ -1,5 +1,7 @@
 # Prism
 
+**Live demo:** https://prism-market.netlify.app
+
 **Prism lets you trade which crypto will perform best — not just whether it goes up.**
 
 A four-outcome (SOL, ETH, BNB, BTC) confidence-weighted LMSR prediction market prototype with a browser-based demo and a separately tested Solana Devnet program. The winner is the asset with the highest signed percentage return.
@@ -126,7 +128,7 @@ For unopened markets the app first tries Binance global spot. It uses the traded
 
 The current price display prefers timestamped trades from the selected market's venue and can fall back to indicative CoinGecko USD. When the current and opening data differ by venue or quote currency, the app leaves the return blank and explains why. During outages, open **Why is trading paused?** to see exchange and HTTP details.
 
-`npm run dev` and the Vercel Node functions under `api/` share the same read-only price handler, cache and evidence rules. The browser tries the same-origin endpoint first. If the API route is missing or the server cannot connect to any eligible upstream, the browser can retry directly using the same pinned venue for an open market. An upstream rate limit, regional response, or invalid candle still returns an error. The function code is ready for a separately approved Preview test. Verify upstream access and a complete live settlement from the intended Vercel runtime before a production release.
+`npm run dev`, the Netlify functions under `netlify/functions/`, and the legacy Vercel functions under `api/` share the same read-only price handler, cache and evidence rules. The browser tries the same-origin endpoint first. If the API route is missing or the server cannot connect to any eligible upstream, the browser can retry directly using the same pinned venue for an open market. An upstream rate limit, regional response, or invalid candle still returns an error. The public demo is hosted on Netlify. Live prices and a demo loss settlement were manually checked by the team; feed availability can vary.
 
 Credits, books, and market history persist in IndexedDB for the same browser profile and origin. Tabs share the saved ledger, and the browser serializes purchases and settlements. UTC market IDs and the evidence rule are the same for every browser. Separate browsers have their own liquidity, and a browser's access to the feeds can affect whether its expired market settles or refunds. Clearing site data clears the demo ledger.
 
