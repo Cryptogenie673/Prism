@@ -1,5 +1,5 @@
 {
-  "address": "83xZCXAXJKtXsXgqDu3cfFxBnNr9tg1SGJDfCHFsftkq",
+  "address": "8Umy3kuE2HZsA699gLbfTZzowb3D9Z6u7Rk8Xrd3T5Jc",
   "metadata": {
     "name": "fuzzy_markets",
     "version": "0.1.0",
@@ -151,14 +151,226 @@
           "type": "u64"
         },
         {
-          "name": "expected_sequence",
-          "type": "u64"
-        },
-        {
           "name": "expires_at_slot",
           "type": "u64"
         }
       ]
+    },
+    {
+      "name": "cancel_funded_market",
+      "discriminator": [
+        219,
+        209,
+        162,
+        43,
+        186,
+        17,
+        109,
+        249
+      ],
+      "accounts": [
+        {
+          "name": "market",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  101,
+                  100,
+                  45,
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market.sponsor",
+                "account": "FundedMarket"
+              },
+              {
+                "kind": "account",
+                "path": "market.nonce",
+                "account": "FundedMarket"
+              }
+            ]
+          },
+          "relations": [
+            "vault"
+          ]
+        },
+        {
+          "name": "vault",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  101,
+                  100,
+                  45,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "actor",
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "claim_funded_position",
+      "discriminator": [
+        155,
+        19,
+        55,
+        53,
+        0,
+        188,
+        187,
+        62
+      ],
+      "accounts": [
+        {
+          "name": "market",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  101,
+                  100,
+                  45,
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market.sponsor",
+                "account": "FundedMarket"
+              },
+              {
+                "kind": "account",
+                "path": "market.nonce",
+                "account": "FundedMarket"
+              }
+            ]
+          },
+          "relations": [
+            "vault",
+            "position"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  101,
+                  100,
+                  45,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "position",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  101,
+                  100,
+                  45,
+                  112,
+                  111,
+                  115,
+                  105,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              },
+              {
+                "kind": "account",
+                "path": "trader"
+              }
+            ]
+          }
+        },
+        {
+          "name": "trader",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "position"
+          ]
+        }
+      ],
+      "args": []
     },
     {
       "name": "create_funded_market",
@@ -253,47 +465,6 @@
             "defined": {
               "name": "CreateFundedMarketArgs"
             }
-          }
-        }
-      ]
-    },
-    {
-      "name": "create_market",
-      "discriminator": [
-        103,
-        226,
-        97,
-        235,
-        200,
-        188,
-        251,
-        254
-      ],
-      "accounts": [
-        {
-          "name": "market",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "authority",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
-        }
-      ],
-      "args": [
-        {
-          "name": "question",
-          "type": "string"
-        },
-        {
-          "name": "outcomes",
-          "type": {
-            "vec": "string"
           }
         }
       ]
@@ -460,71 +631,189 @@
       }
     },
     {
-      "name": "record_prediction",
+      "name": "resolve_funded_market",
       "discriminator": [
-        6,
+        154,
+        128,
+        234,
         250,
-        152,
-        187,
-        248,
-        58,
-        42,
-        136
-      ],
-      "accounts": [
-        {
-          "name": "market"
-        },
-        {
-          "name": "position",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "trader",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
-        }
-      ],
-      "args": [
-        {
-          "name": "weights",
-          "type": {
-            "array": [
-              "u16",
-              4
-            ]
-          }
-        },
-        {
-          "name": "quantity",
-          "type": "u64"
-        }
-      ]
-    },
-    {
-      "name": "resolve_market",
-      "discriminator": [
-        155,
-        23,
-        80,
-        173,
-        46,
-        74,
-        23,
-        239
+        189,
+        132,
+        41,
+        167
       ],
       "accounts": [
         {
           "name": "market",
-          "writable": true
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  101,
+                  100,
+                  45,
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market.sponsor",
+                "account": "FundedMarket"
+              },
+              {
+                "kind": "account",
+                "path": "market.nonce",
+                "account": "FundedMarket"
+              }
+            ]
+          },
+          "relations": [
+            "vault"
+          ]
         },
         {
-          "name": "authority",
+          "name": "vault",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  101,
+                  100,
+                  45,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "actor",
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "winner",
+          "type": "u8"
+        },
+        {
+          "name": "evidence_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "withdraw_funded_excess",
+      "discriminator": [
+        211,
+        52,
+        51,
+        135,
+        79,
+        13,
+        53,
+        58
+      ],
+      "accounts": [
+        {
+          "name": "market",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  101,
+                  100,
+                  45,
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market.sponsor",
+                "account": "FundedMarket"
+              },
+              {
+                "kind": "account",
+                "path": "market.nonce",
+                "account": "FundedMarket"
+              }
+            ]
+          },
+          "relations": [
+            "vault"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  101,
+                  100,
+                  45,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "sponsor",
+          "writable": true,
           "signer": true,
           "relations": [
             "market"
@@ -533,8 +822,8 @@
       ],
       "args": [
         {
-          "name": "winner",
-          "type": "u8"
+          "name": "lamports",
+          "type": "u64"
         }
       ]
     }
@@ -567,19 +856,6 @@
       ]
     },
     {
-      "name": "Market",
-      "discriminator": [
-        219,
-        190,
-        213,
-        55,
-        0,
-        227,
-        198,
-        154
-      ]
-    },
-    {
       "name": "MarketVault",
       "discriminator": [
         49,
@@ -589,19 +865,6 @@
         124,
         162,
         137,
-        208
-      ]
-    },
-    {
-      "name": "Position",
-      "discriminator": [
-        170,
-        188,
-        143,
-        228,
-        122,
-        64,
-        247,
         208
       ]
     }
@@ -671,6 +934,56 @@
       "code": 6106,
       "name": "SlippageExceeded",
       "msg": "Purchase price exceeds the maximum cost"
+    },
+    {
+      "code": 6107,
+      "name": "MarketFinalized",
+      "msg": "Funded market has already been finalized"
+    },
+    {
+      "code": 6108,
+      "name": "MarketNotFinalized",
+      "msg": "Funded market has not been finalized"
+    },
+    {
+      "code": 6109,
+      "name": "UnauthorizedMarketAuthority",
+      "msg": "Only the market sponsor can perform this action"
+    },
+    {
+      "code": 6110,
+      "name": "OutsideResolutionWindow",
+      "msg": "The market can only be resolved between close and the resolution deadline"
+    },
+    {
+      "code": 6111,
+      "name": "CancellationUnavailable",
+      "msg": "A non-empty market can only be cancelled after its resolution deadline"
+    },
+    {
+      "code": 6112,
+      "name": "MissingResolutionEvidence",
+      "msg": "Resolution evidence hash must be nonzero"
+    },
+    {
+      "code": 6113,
+      "name": "PositionAlreadyClaimed",
+      "msg": "This position has already been claimed"
+    },
+    {
+      "code": 6114,
+      "name": "InvalidWithdrawalAmount",
+      "msg": "Withdrawal amount must be positive"
+    },
+    {
+      "code": 6115,
+      "name": "TradingWindowTooLong",
+      "msg": "Funded trading duration exceeds the maximum of 7776000 slots"
+    },
+    {
+      "code": 6116,
+      "name": "SponsorCannotTrade",
+      "msg": "The market sponsor cannot trade in their own market"
     }
   ],
   "types": [
@@ -743,6 +1056,58 @@
             "type": {
               "vec": "string"
             }
+          },
+          {
+            "name": "resolution_deadline",
+            "type": "u64"
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "FundedMarketStatus"
+              }
+            }
+          },
+          {
+            "name": "winner",
+            "type": {
+              "option": "u8"
+            }
+          },
+          {
+            "name": "evidence_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "total_paid",
+            "type": "u64"
+          },
+          {
+            "name": "remaining_liability",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "FundedMarketStatus",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Open"
+          },
+          {
+            "name": "Resolved"
+          },
+          {
+            "name": "Cancelled"
           }
         ]
       }
@@ -768,6 +1133,14 @@
                 4
               ]
             }
+          },
+          {
+            "name": "paid_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "claimed",
+            "type": "bool"
           }
         ]
       }
@@ -814,47 +1187,6 @@
       }
     },
     {
-      "name": "Market",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "authority",
-            "type": "pubkey"
-          },
-          {
-            "name": "question",
-            "type": "string"
-          },
-          {
-            "name": "outcomes",
-            "type": {
-              "vec": "string"
-            }
-          },
-          {
-            "name": "shares",
-            "type": {
-              "array": [
-                "u64",
-                4
-              ]
-            }
-          },
-          {
-            "name": "resolved",
-            "type": "bool"
-          },
-          {
-            "name": "winner",
-            "type": {
-              "option": "u8"
-            }
-          }
-        ]
-      }
-    },
-    {
       "name": "MarketVault",
       "type": {
         "kind": "struct",
@@ -862,35 +1194,6 @@
           {
             "name": "market",
             "type": "pubkey"
-          }
-        ]
-      }
-    },
-    {
-      "name": "Position",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "owner",
-            "type": "pubkey"
-          },
-          {
-            "name": "market",
-            "type": "pubkey"
-          },
-          {
-            "name": "weights",
-            "type": {
-              "array": [
-                "u16",
-                4
-              ]
-            }
-          },
-          {
-            "name": "quantity",
-            "type": "u64"
           }
         ]
       }

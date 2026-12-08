@@ -1,5 +1,5 @@
 {
-  "name": "fuzzy-markets",
+  "name": "prism",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -7,15 +7,22 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "test": "node --test tests/lmsr.test.ts",
+    "test": "node --experimental-strip-types --test tests/lmsr.test.ts tests/funded-frontend.test.ts tests/demo-markets.test.ts tests/parity.test.ts tests/analysis-context.test.ts tests/ux-improvements.test.ts tests/prism-brand.test.ts",
     "test:funded": "node --test tests/funded-markets.test.mjs",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:funded-browser": "node --experimental-strip-types --test tests/funded-browser.test.mjs",
+    "test:live-prices": "node tools/check-demo-prices.ts",
+    "diagnose:prices": "node tools/diagnose-price-network.ts",
+    "devnet:program-hash": "node --experimental-strip-types tools/program-hash.ts",
+    "devnet:smoke": "node --experimental-strip-types tools/devnet-smoke.ts"
   },
   "dependencies": {
     "@solana/wallet-adapter-base": "^0.9.28",
     "@solana/wallet-adapter-react": "^0.15.40",
     "@solana/wallet-adapter-react-ui": "^0.9.40",
     "@solana/web3.js": "^1.99.0",
+    "bs58": "6.0.0",
+    "buffer": "6.0.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -29,8 +36,14 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.8",
     "globals": "^17.14.0",
+    "playwright-core": "1.65.2",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.73.0",
     "vite": "^8.4.0"
+  },
+  "overrides": {
+    "@solana/web3.js": {
+      "jayson": "5.1.0"
+    }
   }
 }

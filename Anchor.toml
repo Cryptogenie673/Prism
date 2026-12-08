@@ -2,8 +2,15 @@
 anchor_version = "0.32.1"
 solana_version = "2.3.0"
 
+[features]
+resolution = true
+skip-lint = false
+
 [programs.devnet]
-fuzzy_markets = "83xZCXAXJKtXsXgqDu3cfFxBnNr9tg1SGJDfCHFsftkq"
+fuzzy_markets = "8Umy3kuE2HZsA699gLbfTZzowb3D9Z6u7Rk8Xrd3T5Jc"
+
+[registry]
+url = "https://api.apr.dev"
 
 [provider]
 cluster = "devnet"

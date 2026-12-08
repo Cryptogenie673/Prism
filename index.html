@@ -4,7 +4,22 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>fuzzy-markets</title>
+    <meta name="description" content="Prism — one market, many angles." />
+    <title>Prism — one market, many angles</title>
+    <script>
+      // Resolve the theme before first paint to avoid a flash of the wrong mood.
+      // An explicit user choice wins; otherwise follow the device/browser theme.
+      (function () {
+        var saved = null;
+        try {
+          saved = localStorage.getItem('prism-theme') || localStorage.getItem('fuzzy-theme');
+        } catch (e) { /* storage may be unavailable */ }
+        var theme = saved === 'light' || saved === 'dark'
+          ? saved
+          : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        document.documentElement.dataset.theme = theme;
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

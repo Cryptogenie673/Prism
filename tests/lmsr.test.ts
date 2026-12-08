@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { ASSETS } from '../src/assets.ts';
+import { demoPayout, formatCredits, parseCredits, quoteDemoBudget } from '../src/demoTrade.ts';
+import { maximumLoss, parseAmount } from '../src/tradeAmounts.ts';
+import { runFuzzy } from '../src/fuzzy.ts';
+import { fetchLivePrices } from '../src/priceFeeds.ts';
 import {
   LIQUIDITY,
   calculateTrade,
@@ -91,4 +96,84 @@ test('weighted trades reject invalid weights and quantities', () => {
   for (const quantity of [0, -1, NaN, Infinity]) {
     assert.throws(() => calculateWeightedTrade(q, [1, 0, 0, 0], quantity), /Invalid weighted prediction/);
   }
+});
+
+test('Analysis derives basket quotes and every payoff from canonical LMSR functions', () => {
+  const prices = { SOL: 150, BTC: 90_000, ETH: 3_000, BNB: 600 };
+  const books = [[0, 0, 0, 0], [15, 45, 85, 125], [350, 25, 17, 93]];
+  const selections = [[1, 0, 1, 0], [1, 0.6, 0.25, 0], [0.25, 0.25, 0.25, 0.25]];
+  for (const q of books) {
+    for (const weights of selections) {
+      const budget = 10;
+      const basket = runFuzzy({
+        assets: ASSETS, q, weights, prices, startPrices: prices,
+        stakeUsd: budget, paths: 32, nowTs: 1000, endTs: 2000,
+      });
+      const quoted = calculateWeightedTrade(q, weights, basket.shares);
+      assert.ok(basket.cost <= budget);
+      assertClose(basket.cost, budget);
+      assert.equal(basket.cost, quoted.cost);
+      assert.deepEqual(basket.marketProbs, probabilities(q));
+      assert.deepEqual(basket.newMarketProbs, quoted.probabilities);
+      for (const [i, asset] of ASSETS.entries()) {
+        assert.equal(basket.payoffs[i], weightedPayout(weights, basket.shares, i), asset);
+        assert.equal(basket.profits[i], basket.payoffs[i] - basket.cost, asset);
+      }
+    }
+  }
+});
+
+test('Analysis falls back as a whole snapshot and rejects stale or untimestamped quotes', async ({ mock }) => {
+  const now = Date.now();
+  const coinGecko = { bitcoin: 90000, ethereum: 3000, solana: 150, binancecoin: 600 };
+  let fresh = true;
+  const fetchMock = mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.startsWith('https://data-api.binance.vision/') || url.startsWith('https://api.binance.com/')) {
+      const stale = url.includes('BNBUSDT');
+      return Response.json([{ price: '123', time: now - (stale ? 120_000 : 0) }]);
+    }
+    return Response.json(Object.fromEntries(Object.entries(coinGecko).map(([id, usd]) =>
+      [id, { usd, last_updated_at: fresh ? Math.floor(now / 1000) : undefined }])));
+  });
+  const result = await fetchLivePrices(ASSETS);
+  assert.equal(result.source, 'CoinGecko');
+  assert.equal(result.quote, 'USD');
+  assert.deepEqual(result.prices, { SOL: 150, BTC: 90000, ETH: 3000, BNB: 600 });
+  assert.equal(fetchMock.mock.callCount(), 9);
+  fresh = false;
+  await assert.rejects(fetchLivePrices(ASSETS), /Binance:.*CoinGecko:.*observation time/);
+});
+
+test('demo budget quotes charge exactly 10 credits where supported and preserve payout parity', () => {
+  const q = [75, 20, 15, 50];
+  for (const weights of [[1, 0, 0, 0], [1, 0, 1, 0], [1, 0.6, 0, 0.25], [1, 1, 1, 1]]) {
+    const budget = parseCredits('10');
+    const quote = quoteDemoBudget(q, weights, budget);
+    assert.ok(quote);
+    assert.equal(formatCredits(quote.charge), '10.00');
+    assert.equal(quote.remainder, 0n);
+    const canonical = calculateWeightedTrade(q, weights, quote.shares);
+    assert.ok(canonical.cost <= 10 + 1e-12);
+    assert.deepEqual(quote.probabilities, canonical.probabilities);
+    assert.deepEqual(quote.payouts, weights.map((_, winner) => demoPayout(weights, quote.shares, winner)));
+    assert.equal(maximumLoss(quote.charge, quote.payouts),
+      weights.every(weight => weight === 1) ? 0n : quote.charge - quote.payouts.reduce((a, b) => a < b ? a : b));
+  }
+});
+
+test('demo precision and limits keep the charge within the budget at both extremes', () => {
+  const q = [0, 0, 0, 0];
+  const weights = [1, 0, 0, 0];
+  assert.equal(quoteDemoBudget(q, weights, 0n), null);
+  assert.equal(quoteDemoBudget(q, [0, 0, 0, 0], 100n), null);
+  for (const input of ['0.001', '-1', '1e4', '90071992547409.92']) assert.throws(() => parseCredits(input));
+  assert.equal(quoteDemoBudget(q, weights, parseCredits('.01'))?.charge, 1n);
+  const quote = quoteDemoBudget(q, weights, parseCredits('9999999'));
+  assert.ok(quote);
+  assert.equal(quote.shares, 1000);
+  assert.equal(quote.charge + quote.remainder, parseCredits('9999999'));
+  assert.ok(quote.remainder > 0n);
+  assert.equal(demoPayout([0.6], 0.0166, 0), 0n);
+  assert.equal(demoPayout([0.6], 0.0167, 0), 1n);
+  assert.equal(parseAmount('10.000001', { label: 'USDC', decimals: 6, max: 2n ** 64n - 1n }), 10_000_001n);
 });

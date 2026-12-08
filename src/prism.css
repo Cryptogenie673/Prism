@@ -1,0 +1,251 @@
+/* Prism brand identity — soft-violet cut crystal, theme aware.
+   Dark is the default base; light rebalances the same ramp for pale surfaces. */
+
+:root {
+  --prism-f0: #4c2fb0;
+  --prism-f1: #6d49e0;
+  --prism-f2: #8b6cff;
+  --prism-f3: #a891ff;
+  --prism-f4: #c9baff;
+  --prism-f5: #e6dfff;
+  --prism-table: #0e0a1f;
+  --prism-spec: #f4f5f7;
+  --prism-edge: rgba(244, 245, 247, 0.18);
+  --prism-accent: #8b6cff;
+  --prism-accent-soft: #a891ff;
+}
+
+html[data-theme='light'] {
+  --prism-f0: #6d49e0;
+  --prism-f1: #8a6bef;
+  --prism-f2: #a891ff;
+  --prism-f3: #c9baff;
+  --prism-f4: #e6dfff;
+  --prism-f5: #f1f0fb;
+  --prism-table: #f1f0fb;
+  --prism-spec: #6d49e0;
+  --prism-edge: rgba(109, 73, 224, 0.28);
+  --prism-accent: #6d49e0;
+  --prism-accent-soft: #8a6bef;
+}
+
+/* Compact brand mark in the navbar */
+.prism-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  letter-spacing: -1.6px;
+}
+.prism-brand__mark {
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+.prism-brand__mark .prism-gem {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.prism-brand__word span {
+  color: var(--prism-accent);
+}
+
+/* Boot sequence overlay */
+.prism-boot {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: var(--bg, #0b0e11);
+}
+html[data-theme='light'] .prism-boot {
+  background: radial-gradient(700px 340px at 80% -8%, rgba(109, 73, 224, 0.1), transparent 70%), #f6f7f4;
+}
+.prism-boot__inner {
+  width: min(220px, 56vw);
+  text-align: center;
+}
+.prism-gem--boot {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.prism-boot__word {
+  margin-top: -6px;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: var(--text-h, #f4f5f7);
+}
+.prism-boot__tag {
+  margin-top: 7px;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--prism-accent-soft);
+}
+
+.prism-glow,
+.prism-facet,
+.prism-table,
+.prism-spec,
+.prism-spin {
+  transform-origin: 100px 100px;
+  transform-box: view-box;
+}
+
+.prism-beam {
+  stroke: var(--prism-accent-soft);
+  animation: prism-beam 0.55s ease-out 0.05s both;
+}
+.prism-spark {
+  fill: var(--text-h, #f4f5f7);
+  animation: prism-spark 0.55s ease-out 0.05s both;
+}
+.prism-ring {
+  stroke: var(--prism-accent-soft);
+  animation: prism-ring 0.7s ease-out 0.38s both;
+}
+.prism-glow {
+  fill: var(--prism-accent);
+  animation: prism-glow 0.9s ease-out 1.62s both;
+}
+.prism-facet {
+  animation: prism-facet 0.62s cubic-bezier(0.16, 1, 0.3, 1) var(--d) both;
+}
+.prism-orbit {
+  stroke: var(--prism-accent-soft);
+  animation: prism-orbit 1.35s ease-in-out 1.95s both;
+}
+.prism-table {
+  animation: prism-table 0.7s cubic-bezier(0.16, 1, 0.3, 1) 1.52s both;
+}
+.prism-spec {
+  animation: prism-spec 0.8s ease-in-out 1.9s both;
+}
+.prism-spin {
+  animation: prism-spin 1.35s cubic-bezier(0.55, 0.04, 0.3, 1) 1.95s both;
+}
+.prism-boot__word {
+  animation: prism-rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) 3s both;
+}
+.prism-boot__tag {
+  animation: prism-rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) 3.2s both;
+}
+
+@keyframes prism-beam {
+  0% { stroke-dashoffset: 100; opacity: 1; }
+  62% { stroke-dashoffset: 0; opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+@keyframes prism-spark {
+  0% { transform: translateY(0); opacity: 0; }
+  14% { opacity: 1; }
+  68% { transform: translateY(96px); opacity: 1; }
+  100% { transform: translateY(96px); opacity: 0; }
+}
+@keyframes prism-ring {
+  0% { opacity: 0.8; transform: scale(0.2); }
+  100% { opacity: 0; transform: scale(3.4); }
+}
+@keyframes prism-glow {
+  0% { opacity: 0; transform: scale(0.35); }
+  100% { opacity: 0.16; transform: scale(1); }
+}
+@keyframes prism-facet {
+  0% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.55) rotate(-9deg); }
+  70% { opacity: 1; }
+  100% { opacity: 1; transform: translate(0, 0) scale(1) rotate(0); }
+}
+@keyframes prism-orbit {
+  0% { opacity: 0; stroke-dashoffset: 280; }
+  18% { opacity: 0.9; }
+  80% { opacity: 0.9; }
+  100% { opacity: 0; stroke-dashoffset: 0; }
+}
+@keyframes prism-table {
+  0% { opacity: 0; transform: scale(0.55); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes prism-spec {
+  0% { opacity: 0; transform: translateX(-60px); }
+  40% { opacity: 0.5; }
+  100% { opacity: 0; transform: translateX(0); }
+}
+@keyframes prism-spin {
+  0% { transform: rotate(0); }
+  100% { transform: rotate(360deg); }
+}
+@keyframes prism-rise {
+  0% { opacity: 0; transform: translateY(15px); letter-spacing: 0.3em; }
+  100% { opacity: 1; transform: translateY(0); letter-spacing: 0.16em; }
+}
+
+/* Theme toggle icon control */
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 999px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  background: var(--surface-2, var(--surface));
+}
+.theme-toggle button {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0;
+}
+.theme-toggle button svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.funded-switch .theme-toggle button[aria-pressed='true'] {
+  background: var(--prism-accent);
+  border-color: var(--prism-accent);
+  color: #0e0a1f;
+  box-shadow: 0 0 0 3px rgba(139, 108, 255, 0.25);
+}
+html[data-theme='light'] .funded-switch .theme-toggle button[aria-pressed='true'] {
+  color: #fff;
+  box-shadow: 0 0 0 3px rgba(109, 73, 224, 0.18);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .prism-beam,
+  .prism-spark,
+  .prism-ring,
+  .prism-glow,
+  .prism-facet,
+  .prism-orbit,
+  .prism-table,
+  .prism-spec,
+  .prism-spin,
+  .prism-boot__word,
+  .prism-boot__tag {
+    animation: none !important;
+    opacity: 1;
+    transform: none;
+  }
+  .prism-beam,
+  .prism-spark,
+  .prism-ring,
+  .prism-orbit,
+  .prism-spec {
+    opacity: 0 !important;
+  }
+}

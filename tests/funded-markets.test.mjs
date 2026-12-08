@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import {
   Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction
 } from '@solana/web3.js';
@@ -17,6 +18,7 @@ const artifact = new URL('../target/deploy/fuzzy_markets.so', import.meta.url);
 const sponsor = Keypair.generate();
 const trader = Keypair.generate();
 const otherTrader = Keypair.generate();
+const losingTrader = Keypair.generate();
 const directory = mkdtempSync(join(tmpdir(), 'fuzzy-funded-tests-'));
 const seed = 1_400_000_000n;
 const weights = [10_000, 6_000, 2_500, 0];
@@ -87,20 +89,22 @@ function buy(accounts, quote, {
   owner = trader.publicKey,
   data = selection(),
   cap = quote.cost,
-  sequence = quote.sequence,
   expires = quote.expires
 } = {}) {
   return instruction('buy_funded_position',
     [accounts.market, accounts.vault, accounts.position, owner, SystemProgram.programId],
-    Buffer.concat([data, integer(cap), integer(sequence), integer(expires)]));
+    Buffer.concat([data, integer(cap), integer(expires)]));
 }
 
-function genesisFixture(nonce, sequence, exposure, vaultBalance) {
+function genesisFixture(nonce, {
+  sequence = 0n, exposures = [0n, 0n, 0n, 0n], vaultBalance = 1_500_000_000,
+  close = maxU64, deadline = maxU64, totalPaid = 0n, status = 0, remaining = 0n, positions = []
+} = {}) {
   const accounts = addresses(nonce);
   function load(address, type, fields, lamports) {
     const discriminator = idl.accounts.find(item => item.name === type).discriminator;
     const data = Buffer.concat([Buffer.from(discriminator), ...fields]);
-    const path = join(directory, type + '-' + nonce + '.json');
+    const path = join(directory, address.toBase58() + '.json');
     writeFileSync(path, JSON.stringify({
       pubkey: address.toBase58(),
       account: { lamports, owner: idl.address, data: [data.toString('base64'), 'base64'], executable: false, rentEpoch: 0 }
@@ -109,10 +113,17 @@ function genesisFixture(nonce, sequence, exposure, vaultBalance) {
   }
   return [
     ...load(accounts.market, 'FundedMarket', [
-      sponsor.publicKey.toBuffer(), integer(nonce), integer(maxU64), integer(sequence),
-      integer(exposure), integer(0), integer(0), integer(0), string('Fixture'), labels(['A', 'B', 'C', 'D'])
+      sponsor.publicKey.toBuffer(), integer(nonce), integer(close), integer(sequence),
+      ...exposures.map(amount => integer(amount)), string('Fixture'), labels(['A', 'B', 'C', 'D']),
+      integer(deadline), integer(status, 1), integer(0, 1), Buffer.alloc(32), integer(totalPaid), integer(remaining)
     ], 10_000_000),
-    ...load(accounts.vault, 'MarketVault', [accounts.market.toBuffer()], vaultBalance)
+    ...load(accounts.vault, 'MarketVault', [accounts.market.toBuffer()], vaultBalance),
+    ...positions.flatMap(({ owner, paid, weights }) => load(
+      addresses(nonce, owner.publicKey).position, 'FundedPosition', [
+        accounts.market.toBuffer(), owner.publicKey.toBuffer(), ...weights.map(amount => integer(amount)),
+        integer(paid), integer(0, 1)
+      ], 10_000_000
+    ))
   ];
 }
 
@@ -135,9 +146,26 @@ before(async () => {
     '--gossip-port', String(await availablePort()),
     '--faucet-port', String(await availablePort()),
     '--mint', sponsor.publicKey.toBase58(),
-    '--bpf-program', idl.address, artifact.pathname,
-    ...genesisFixture(80, 0n, 200_000n, 2_000_000),
-    ...genesisFixture(81, maxU64, 0n, 1_500_000_000)
+    '--bpf-program', idl.address, fileURLToPath(artifact),
+    ...genesisFixture(80, { exposures: [200_000n, 0n, 0n, 0n], vaultBalance: 2_000_000 }),
+    ...genesisFixture(81, { sequence: maxU64 }),
+    ...genesisFixture(82, {
+      sequence: 3n, exposures: [200_000n, 190_000n, 50_000n, 0n],
+      close: 0n, deadline: 1n, totalPaid: 128_765_433n, positions: [
+        { owner: trader, paid: 95_348_976n, weights: [200_000n, 120_000n, 50_000n, 0n] },
+        { owner: otherTrader, paid: 33_416_457n, weights: [0n, 70_000n, 0n, 0n] }
+      ]
+    }),
+    ...genesisFixture(83, {
+      status: 2, totalPaid: 10_000_000n, remaining: 10_000_000n, vaultBalance: 2_000_000,
+      positions: [{ owner: trader, paid: 100_000n, weights: [0n, 0n, 0n, 0n] }]
+    }),
+    ...genesisFixture(84, { totalPaid: 20_000_000n, vaultBalance: 2_000_000 }),
+    ...genesisFixture(85, {
+      sequence: 1n, close: 0n, deadline: 1n, totalPaid: 10_000_000n,
+      exposures: [10_000n, 10_000n, 10_000n, 10_000n], vaultBalance: 2_000_000,
+      positions: [{ owner: trader, paid: 10_000_000n, weights: [10_000n, 10_000n, 10_000n, 10_000n] }]
+    })
   ]);
   validator.on('error', error => { validatorError = error; });
   for (const stream of [validator.stdout, validator.stderr]) {
@@ -157,7 +185,7 @@ before(async () => {
       await delay(300);
     }
   }
-  for (const owner of [trader, otherTrader]) {
+  for (const owner of [trader, otherTrader, losingTrader]) {
     await send([SystemProgram.transfer({
       fromPubkey: sponsor.publicKey, toPubkey: owner.publicKey, lamports: 30_000_000_000
     })], sponsor);
@@ -232,6 +260,9 @@ test('seed requirement, isolated vaults and atomic rollback on initialization fa
   const failed = addresses(1);
   assert.equal(await connection.getAccountInfo(failed.market), null);
   assert.equal(await connection.getAccountInfo(failed.vault), null);
+  const distantClose = BigInt(await connection.getSlot()) + 7_777_000n;
+  await expectProgramError(createMarket(1, seed, ['A', 'B'], distantClose), 'TradingWindowTooLong', sponsor);
+  await expectProgramError(createMarket(1, seed, ['A', 'B'], maxU64), 'ArithmeticOverflow', sponsor);
 
   await send([createMarket(2), createMarket(3, 693_147_181n, ['Yes', 'No'])], sponsor);
   const vaults = await Promise.all([2, 3].map(nonce => connection.getAccountInfo(addresses(nonce).vault)));
@@ -265,12 +296,14 @@ test('weighted purchases transfer quoted SOL and accumulate positions while pres
   const [market, vault, position] = await connection.getMultipleAccountsInfo([accounts.market, accounts.vault, accounts.position]);
   assert.equal(market.data.readBigUInt64LE(56), 2n);
   assert.deepEqual(exposures(position.data, 72), [445_000n, 155_000n, 85_000n, 35_000n]);
+  assert.equal(position.data.readBigUInt64LE(104), originalQuote.cost + second.cost);
+  assert.equal(fundedLifecycle(market.data).totalPaid, originalQuote.cost + second.cost);
   assert.deepEqual(exposures(market.data, 64), exposures(position.data, 72));
   const rent = await connection.getMinimumBalanceForRentExemption(vault.data.length);
   assert.ok(BigInt(vault.lamports - rent) >= 445_000_000n);
 });
 
-test('invalid weights, stale sequence, expired quote and maximum cost leave accounts unchanged', async () => {
+test('invalid weights, expired quote, moved price and maximum cost leave accounts unchanged', async () => {
   await send([createMarket(5, seed, ['Yes', 'No'])], sponsor);
   const accounts = addresses(5);
   const valid = selection([10_000, 6_000, 0, 0]);
@@ -293,7 +326,8 @@ test('invalid weights, stale sequence, expired quote and maximum cost leave acco
   await expectProgramError(buy(accounts, quote, { data: valid, cap: quote.cost - 1n }), 'SlippageExceeded');
   assert.equal(await connection.getBalance(accounts.vault), vaultBalance);
   await send([buy(accounts, quote, { data: valid })], trader);
-  await expectProgramError(buy(accounts, quote, { data: valid }), 'StaleQuote');
+  // The same quote reused after another purchase is now too cheap: a price error, not a stale-sequence error.
+  await expectProgramError(buy(accounts, quote, { data: valid }), 'SlippageExceeded');
 });
 
 test('rejects forged trader signatures, cross-market accounts and legacy accounts', async () => {
@@ -309,19 +343,14 @@ test('rejects forged trader signatures, cross-market accounts and legacy account
   forged.keys[3].isSigner = false;
   await expectProgramError(forged, 'AccountNotSigner', otherTrader);
 
-  const legacy = Keypair.generate();
-  const createLegacy = instruction('create_market', [legacy.publicKey, sponsor.publicKey, SystemProgram.programId],
-    Buffer.concat([string('Legacy?'), labels(['Yes', 'No'])]));
-  await send([createLegacy], sponsor, legacy);
-  const legacyPosition = Keypair.generate();
-  await send([instruction('record_prediction', [legacy.publicKey, legacyPosition.publicKey, trader.publicKey, SystemProgram.programId],
-    selection([10_000, 0, 0, 0], 10n))], trader, legacyPosition);
-  await expectProgramError(buy({ ...accounts, position: legacyPosition.publicKey }, quote), 'AccountDiscriminatorMismatch');
-  await send([instruction('resolve_market', [legacy.publicKey, sponsor.publicKey], integer(0, 1))], sponsor);
+  // The unpaid legacy instructions and their accounts were removed from the program and the IDL.
+  const names = idl.instructions.map(item => item.name);
+  for (const removed of ['create_market', 'record_prediction', 'resolve_market']) assert.ok(!names.includes(removed), removed);
+  assert.deepEqual(idl.accounts.map(item => item.name).sort(), ['FundedMarket', 'FundedPosition', 'MarketVault']);
 });
 
 test('rejects an undercollateralized vault and sequence overflow in SBF', async () => {
-  for (const [nonce, code] of [[80, 'InsufficientCollateral'], [81, 'ArithmeticOverflow']]) {
+  for (const [nonce, code] of [[80, 'InsufficientCollateral'], [81, 'ArithmeticOverflow'], [84, 'InsufficientCollateral']]) {
     const accounts = addresses(nonce);
     const original = await connection.getBalance(accounts.vault);
     await send([openPosition(accounts.market, accounts.position)], trader);
@@ -329,4 +358,216 @@ test('rejects an undercollateralized vault and sequence overflow in SBF', async 
     await expectProgramError(buy(accounts, quote), code);
     assert.equal(await connection.getBalance(accounts.vault), original);
   }
+});
+
+function fundedLifecycle(data) {
+  let cursor = 96;
+  cursor += 4 + data.readUInt32LE(cursor);
+  const outcomeCount = data.readUInt32LE(cursor);
+  cursor += 4;
+  for (let j = 0; j < outcomeCount; j++) cursor += 4 + data.readUInt32LE(cursor);
+  const deadline = data.readBigUInt64LE(cursor);
+  cursor += 8;
+  const status = data[cursor++];
+  const winner = data[cursor++] === 1 ? data[cursor++] : null;
+  const evidence = data.subarray(cursor, cursor + 32);
+  cursor += 32;
+  return { deadline, status, winner, evidence, totalPaid: data.readBigUInt64LE(cursor), remaining: data.readBigUInt64LE(cursor + 8) };
+}
+
+async function marketLifecycle(market) {
+  return fundedLifecycle((await connection.getAccountInfo(market)).data);
+}
+
+function resolve(accounts, winner = 1, actor = sponsor.publicKey, evidence = Buffer.alloc(32, 7)) {
+  return instruction('resolve_funded_market', [accounts.market, accounts.vault, actor],
+    Buffer.concat([integer(winner, 1), evidence]));
+}
+
+function cancel(accounts, actor = sponsor.publicKey) {
+  return instruction('cancel_funded_market', [accounts.market, accounts.vault, actor]);
+}
+
+function claim(accounts, owner = trader.publicKey) {
+  return instruction('claim_funded_position', [accounts.market, accounts.vault, accounts.position, owner]);
+}
+
+function withdraw(accounts, amount, recipient = sponsor.publicKey) {
+  return instruction('withdraw_funded_excess', [accounts.market, accounts.vault, recipient], integer(amount));
+}
+
+async function vaultSpendable(vault) {
+  const account = await connection.getAccountInfo(vault);
+  const rent = await connection.getMinimumBalanceForRentExemption(account.data.length);
+  return BigInt(account.lamports - rent);
+}
+
+async function waitForSlot(slot) {
+  const deadline = Date.now() + 35_000;
+  while (BigInt(await connection.getSlot()) < slot) {
+    assert.ok(Date.now() < deadline, 'Local validator did not reach the close slot');
+    await delay(250);
+  }
+}
+
+test('two wallets quoted at the same moment both succeed when each allows for price movement', async () => {
+  // Regression: a buy used to be rejected (StaleQuote) whenever anyone else traded after the quote was taken.
+  // Two honest users on one market would collide. Price protection is max_cost, not a global sequence number.
+  await send([createMarket(13)], sponsor);
+  const accounts = [addresses(13), addresses(13, otherTrader.publicKey)];
+  const owners = [trader, otherTrader];
+  const quote = await getQuote(accounts[0].market);
+  const cap = quote.cost * 2n;
+  for (const [i, { market, position, vault }] of accounts.entries()) {
+    const owner = owners[i].publicKey;
+    await send([openPosition(market, position, owner), buy({ market, position, vault }, quote, { owner, cap })], owners[i]);
+  }
+  const [paidFirst, paidSecond] = await Promise.all(accounts.map(async ({ position }) =>
+    (await connection.getAccountInfo(position)).data.readBigUInt64LE(104)));
+  assert.equal(paidFirst, quote.cost);
+  assert.ok(paidSecond > paidFirst && paidSecond <= cap, 'the second buyer pays the moved price, within the allowed maximum');
+  assert.equal((await marketLifecycle(accounts[0].market)).totalPaid, paidFirst + paidSecond);
+  assert.equal(await vaultSpendable(accounts[0].vault), seed + paidFirst + paidSecond);
+
+  // With no cushion at all, the old quote is simply too cheap now: a price error, not a stale-quote error.
+  const late = addresses(13, losingTrader.publicKey);
+  await send([openPosition(late.market, late.position, losingTrader.publicKey)], losingTrader);
+  await expectProgramError(buy(late, quote, { owner: losingTrader.publicKey }), 'SlippageExceeded', losingTrader);
+});
+
+test('the sponsor cannot buy in their own market', async () => {
+  await send([createMarket(14)], sponsor);
+  const own = addresses(14, sponsor.publicKey);
+  await send([openPosition(own.market, own.position, sponsor.publicKey)], sponsor);
+  const quote = await getQuote(own.market);
+  await expectProgramError(buy(own, quote, { owner: sponsor.publicKey }), 'SponsorCannotTrade', sponsor);
+  assert.equal((await marketLifecycle(own.market)).totalPaid, 0n);
+});
+
+test('authorized resolution pays weighted, standard and losing positions once and protects winning liabilities', async () => {
+  const accounts = addresses(10);
+  const standard = addresses(10, otherTrader.publicKey);
+  const losing = addresses(10, losingTrader.publicKey);
+  const close = BigInt(await connection.getSlot()) + 35n;
+  await send([createMarket(10, seed, ['A', 'B', 'C', 'D'], close)], sponsor);
+  const weightedQuote = await getQuote(accounts.market);
+  await send([openPosition(accounts.market, accounts.position), buy(accounts, weightedQuote)], trader);
+  const standardData = selection([0, 10_000, 0, 0], 7n);
+  const standardQuote = await getQuote(accounts.market, standardData);
+  await send([openPosition(standard.market, standard.position, otherTrader.publicKey),
+    buy(standard, standardQuote, { owner: otherTrader.publicKey, data: standardData })], otherTrader);
+  const losingData = selection([0, 0, 10_000, 0], 3n);
+  const losingQuote = await getQuote(accounts.market, losingData);
+  await send([openPosition(losing.market, losing.position, losingTrader.publicKey),
+    buy(losing, losingQuote, { owner: losingTrader.publicKey, data: losingData })], losingTrader);
+
+  await expectProgramError(resolve(accounts), 'OutsideResolutionWindow', sponsor);
+  await expectProgramError(cancel(accounts), 'CancellationUnavailable', sponsor);
+  await expectProgramError(claim(accounts), 'MarketNotFinalized');
+  await expectProgramError(withdraw(accounts, 1n), 'MarketNotFinalized', sponsor);
+  await waitForSlot(close);
+  await expectProgramError(resolve(accounts, 1, trader.publicKey), 'UnauthorizedMarketAuthority');
+  await expectProgramError(resolve(accounts, 4), 'InvalidWinner', sponsor);
+  await expectProgramError(resolve(accounts, 1, sponsor.publicKey, Buffer.alloc(32)), 'MissingResolutionEvidence', sponsor);
+  await expectProgramError(buy(accounts, losingQuote), 'MarketClosed');
+  await send([resolve(accounts)], sponsor);
+  const resolved = await marketLifecycle(accounts.market);
+  assert.equal(resolved.deadline, close + 216_000n);
+  assert.equal(resolved.winner, 1);
+  assert.equal(resolved.status, 1);
+  assert.deepEqual(resolved.evidence, Buffer.alloc(32, 7));
+  assert.equal(resolved.totalPaid, weightedQuote.cost + standardQuote.cost + losingQuote.cost);
+  assert.equal(resolved.remaining, 190_000_000n);
+  await expectProgramError(resolve(accounts), 'MarketFinalized', sponsor);
+  await expectProgramError(claim(accounts, otherTrader.publicKey), 'ConstraintSeeds', otherTrader);
+  await expectProgramError(withdraw(accounts, 1n, otherTrader.publicKey), 'ConstraintHasOne', otherTrader);
+  await expectProgramError(withdraw(accounts, 0n), 'InvalidWithdrawalAmount', sponsor);
+  const excess = (await vaultSpendable(accounts.vault)) - resolved.remaining;
+  await expectProgramError(withdraw(accounts, excess + 1n), 'InsufficientCollateral', sponsor);
+  await send([withdraw(accounts, excess)], sponsor);
+  assert.equal(await vaultSpendable(accounts.vault), resolved.remaining);
+
+  const original = await connection.getBalance(trader.publicKey);
+  const claims = await Promise.allSettled([
+    send([claim(accounts)], sponsor, trader),
+    send([claim(accounts)], otherTrader, trader)
+  ]);
+  assert.equal(claims.filter(result => result.status === 'fulfilled').length, 1);
+  assert.equal(await connection.getBalance(trader.publicKey) - original, 120_000_000);
+  assert.equal((await marketLifecycle(accounts.market)).remaining, 70_000_000n);
+  await expectProgramError(claim(accounts), 'PositionAlreadyClaimed');
+
+  const beforeLoser = await connection.getBalance(losingTrader.publicKey);
+  await send([claim(losing, losingTrader.publicKey)], sponsor, losingTrader);
+  assert.equal(await connection.getBalance(losingTrader.publicKey), beforeLoser);
+  assert.equal((await marketLifecycle(accounts.market)).remaining, 70_000_000n);
+  await expectProgramError(claim(losing, losingTrader.publicKey), 'PositionAlreadyClaimed', losingTrader);
+  const beforeStandard = await connection.getBalance(otherTrader.publicKey);
+  await send([claim(standard, otherTrader.publicKey)], sponsor, otherTrader);
+  assert.equal(await connection.getBalance(otherTrader.publicKey) - beforeStandard, 70_000_000);
+  assert.equal(await vaultSpendable(accounts.vault), 0n);
+  assert.equal(await connection.getBalance(accounts.vault), await connection.getMinimumBalanceForRentExemption(40));
+}, { timeout: 70_000 });
+
+test('permissionless expiry refunds each exact recorded payment and reserves all other refunds', async () => {
+  // Genesis fixtures start after the production resolution window so the test can exercise expiry.
+  const accounts = addresses(82);
+  const standard = addresses(82, otherTrader.publicKey);
+  await expectProgramError(resolve(accounts), 'OutsideResolutionWindow', sponsor);
+  await send([cancel(accounts, losingTrader.publicKey)], losingTrader);
+  const cancelled = await marketLifecycle(accounts.market);
+  assert.equal(cancelled.status, 2);
+  assert.equal(cancelled.winner, null);
+  assert.equal(cancelled.remaining, 128_765_433n);
+  await expectProgramError(cancel(accounts), 'MarketFinalized', sponsor);
+  const excess = (await vaultSpendable(accounts.vault)) - cancelled.remaining;
+  await expectProgramError(withdraw(accounts, excess + 1n), 'InsufficientCollateral', sponsor);
+  await send([withdraw(accounts, excess)], sponsor);
+
+  const otherBefore = await connection.getBalance(otherTrader.publicKey);
+  await send([claim(standard, otherTrader.publicKey)], sponsor, otherTrader);
+  assert.equal(await connection.getBalance(otherTrader.publicKey) - otherBefore, 33_416_457);
+  assert.equal(await vaultSpendable(accounts.vault), 95_348_976n);
+  await expectProgramError(withdraw(accounts, 1n), 'InsufficientCollateral', sponsor);
+  const traderBefore = await connection.getBalance(trader.publicKey);
+  await send([claim(accounts)], sponsor, trader);
+  assert.equal(await connection.getBalance(trader.publicKey) - traderBefore, 95_348_976);
+  await expectProgramError(claim(accounts), 'PositionAlreadyClaimed');
+  assert.equal(await vaultSpendable(accounts.vault), 0n);
+  assert.equal((await marketLifecycle(accounts.market)).remaining, 0n);
+});
+
+test('sponsor can cancel an empty market and terminal deficits fail closed', async () => {
+  await send([createMarket(11)], sponsor);
+  const empty = addresses(11);
+  await expectProgramError(cancel(empty, trader.publicKey), 'CancellationUnavailable');
+  await send([cancel(empty)], sponsor);
+  await expectProgramError(instruction('quote_funded_buy', [empty.market], selection()), 'MarketClosed');
+  await expectProgramError(openPosition(empty.market, empty.position), 'MarketClosed');
+  await send([withdraw(empty, seed)], sponsor);
+  assert.equal(await vaultSpendable(empty.vault), 0n);
+
+  const insolvent = addresses(83);
+  const balance = await connection.getBalance(insolvent.vault);
+  await expectProgramError(claim(insolvent), 'InsufficientCollateral');
+  await expectProgramError(withdraw(insolvent, 1n), 'InsufficientCollateral', sponsor);
+  assert.equal(await connection.getBalance(insolvent.vault), balance);
+  assert.equal((await marketLifecycle(insolvent.market)).remaining, 10_000_000n);
+  assert.equal((await connection.getAccountInfo(insolvent.position)).data[112], 0);
+});
+
+test('an underfunded market cannot finalize until a top-up restores full coverage', async () => {
+  const accounts = addresses(85);
+  const permissionlessCancel = cancel(accounts, otherTrader.publicKey);
+  await expectProgramError(permissionlessCancel, 'InsufficientCollateral', otherTrader);
+  assert.equal((await marketLifecycle(accounts.market)).status, 0);
+
+  const deficit = 10_000_000n - await vaultSpendable(accounts.vault);
+  await send([SystemProgram.transfer({
+    fromPubkey: sponsor.publicKey, toPubkey: accounts.vault, lamports: deficit
+  })], sponsor);
+  await send([permissionlessCancel], otherTrader);
+  assert.equal((await marketLifecycle(accounts.market)).remaining, 10_000_000n);
+  await send([claim(accounts)], sponsor, trader);
+  assert.equal(await vaultSpendable(accounts.vault), 0n);
 });

@@ -281,4 +281,76 @@ mod tests {
         assert!(buy_cost(&[1; 4], &[0; 4], 4).is_err());
         assert!(buy_cost(&[0; 4], &[1; 4], 5).is_err());
     }
+
+    #[test]
+    fn task2b_integer_cost_encloses_float_reference() {
+        // Task 2B: over 200 random books, the charged integer cost must be at
+        // least the floating-point reference cost and within rounding.
+        // The 0.001 lamport epsilon absorbs host float cancellation only; it
+        // does not loosen the program's MAX_ROUNDING_LAMPORTS = 2 ceiling.
+        let mut rng = 0x1234_5678_9abc_def0_u64;
+        let mut sample = || {
+            rng = rng
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            rng >> 32
+        };
+        let mut checked = 0;
+        for n in 2..=4 {
+            for _ in 0..200 {
+                let mut before = [0_u64; 4];
+                let mut after = [0_u64; 4];
+                for i in 0..n {
+                    before[i] = sample() % MAX_EXPOSURE;
+                    after[i] = (before[i] + sample() % 5_000_001).min(MAX_EXPOSURE);
+                }
+                let exact = reference(&after[..n]) - reference(&before[..n]);
+                let charged = buy_cost(&before, &after, n).unwrap() as f64;
+                assert!(
+                    charged + 0.001 >= exact,
+                    "{before:?} -> {after:?}: charged {charged} < float reference {exact}"
+                );
+                assert!(
+                    charged <= (exact + 0.001).ceil() + MAX_ROUNDING_LAMPORTS as f64,
+                    "{before:?} -> {after:?}: charged {charged} exceeds reference {exact} by more than rounding"
+                );
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 600, "expected 200 books per outcome count");
+    }
+
+    #[test]
+    fn task2c_vault_stays_solvent_over_random_sequences() {
+        // Task 2C: over 100 random trade sequences, vault balance
+        // (seed subsidy + collected charges) must cover the lamport payout of
+        // the largest outcome's shares at every step.
+        let mut rng = 0xfeed_face_cafe_beef_u64;
+        let mut sample = || {
+            rng = rng
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            rng >> 32
+        };
+        for _ in 0..100 {
+            let n = 2 + (sample() % 3) as usize;
+            let mut exposures = [0_u64; 4];
+            let mut vault = seed_reserve(n).unwrap() as u128; // subsidy
+            for _ in 0..20 {
+                let mut next = exposures;
+                for i in 0..n {
+                    next[i] = (exposures[i] + sample() % 2_000_001).min(MAX_EXPOSURE);
+                }
+                let collected = buy_cost(&exposures, &next, n).unwrap() as u128;
+                vault += collected;
+                exposures = next;
+                let largest_shares = *exposures[..n].iter().max().unwrap();
+                let required = payout(largest_shares).unwrap() as u128;
+                assert!(
+                    vault >= required,
+                    "insolvent: vault {vault} lamports < largest outcome payout {required} lamports (shares {largest_shares})"
+                );
+            }
+        }
+    }
 }

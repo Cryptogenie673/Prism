@@ -27,6 +27,8 @@ target/
 *.pem
 *.key
 wallets/
+wallets/smoke-*.json
+**/*wallet*.json
 keys/
 .anchor/
 
